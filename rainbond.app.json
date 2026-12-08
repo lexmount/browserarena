@@ -12,11 +12,12 @@
       "code_from": "git",
       "git_url": "https://github.com/lexmount/browserarena.git",
       "code_version": "lexmount-provider",
-      "port": 3000,
+      "port": 8080,
       "env": {
         "BROWSERARENA_SERVICE": "web",
         "BROWSERARENA_DATA_DIR": "/data/browserarena",
-        "BROWSERARENA_RESULTS_DIR": "/app/results"
+        "BROWSERARENA_RESULTS_DIR": "/app/results",
+        "PORT": "8080"
       },
       "access_mode": "unspecified"
     }
