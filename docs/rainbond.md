@@ -29,7 +29,8 @@ Configure these runtime values through Rainbond:
 | `LEXMOUNT_PROJECT_ID` | Existing test project |
 | `LEXMOUNT_REGION` | Optional explicit browser region; omit to preserve the provider default |
 
-Expose port 3000 through HTTPS. Open `/runs` and sign in as `admin` with the
+The website listens on port 3000 by default; `PORT` can override it. The Hong Kong
+manifest uses the platform gateway on port 8080. Expose that port through HTTPS. Open `/runs` and sign in as `admin` with the
 configured password. This page starts CAPTCHA campaigns for Lexmount Light and
 Normal, shows task progress, and links to `/captcha`. It offers one-round smoke
 runs and five-round comparison runs. Both use concurrency 2 and the original
