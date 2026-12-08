@@ -11,7 +11,7 @@
       "role": "frontend",
       "code_from": "git",
       "git_url": "https://github.com/lexmount/browserarena.git",
-      "code_version": "lexmount-provider",
+      "code_version": "main",
       "port": 8080,
       "env": {
         "BROWSERARENA_SERVICE": "web",

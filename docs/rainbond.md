@@ -8,6 +8,9 @@ campaigns on persistent volumes instead of invoking those publishers.
 Set `BROWSERARENA_SERVICE=web` to start the website from the root Dockerfile.
 Without this setting, the image retains its command-line benchmark entrypoint.
 The build needs the repository root, including both npm lockfiles.
+The manifest tracks this fork's `main` branch. Import it after the deployment
+changes have been merged there, and set `BROWSERARENA_REVISION` to the exact
+commit Rainbond builds. This keeps future deployments on the reviewed branch.
 
 Mount persistent shared-file storage at `/app/results` and
 `/data/browserarena`. The first holds reviewed historical exports and new public
