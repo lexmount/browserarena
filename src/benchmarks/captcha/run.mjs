@@ -352,8 +352,10 @@ export async function attempt(task, config, deps) {
   return row;
 }
 
-export async function runSuite(config, { runAttempt, save, sleep = ms => new Promise(r => setTimeout(r, ms)), signal }) {
-  const pending = schedule(config).flat(), rows = [], active = new Set(), waiters = new Set();
+export async function runSuite(config, { runAttempt, save, sleep = ms => new Promise(r => setTimeout(r, ms)), signal, excludeTypes = [] }) {
+  const planned = schedule(config).flat();
+  const excluded = planned.filter(task => excludeTypes.includes(task.fixture.type));
+  const pending = planned.filter(task => !excludeTypes.includes(task.fixture.type)), rows = [], active = new Set(), waiters = new Set();
   let halted = false;
   const wake = () => { for (const resolve of waiters) resolve(); waiters.clear(); };
   async function worker() {
@@ -376,5 +378,5 @@ export async function runSuite(config, { runAttempt, save, sleep = ms => new Pro
   const workers = await Promise.allSettled(Array.from({ length: config.concurrency }, worker));
   const failure = workers.find(result => result.status === "rejected");
   if (failure) throw failure.reason;
-  return { rows, halted, not_run: pending.map(task => ({ id: task.id, round: task.round, provider: task.provider, type: task.fixture.type })) };
+  return { rows, halted, not_run: [...excluded, ...pending].map(task => ({ id: task.id, round: task.round, provider: task.provider, type: task.fixture.type })) };
 }

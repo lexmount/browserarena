@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "project": {
+    "team_name": "7eprch4w",
+    "region_name": "rainbond",
+    "app_name": "browserarena"
+  },
+  "components": [
+    {
+      "name": "web",
+      "role": "frontend",
+      "code_from": "git",
+      "git_url": "https://github.com/lexmount/browserarena.git",
+      "code_version": "lexmount-provider",
+      "port": 3000,
+      "env": {
+        "BROWSERARENA_SERVICE": "web",
+        "BROWSERARENA_DATA_DIR": "/data/browserarena",
+        "BROWSERARENA_RESULTS_DIR": "/app/results"
+      },
+      "access_mode": "unspecified"
+    }
+  ]
+}

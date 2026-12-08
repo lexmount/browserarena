@@ -39,6 +39,10 @@ npm run bench -- --benchmark=captcha --provider=kernel,notte --runs=5 --concurre
 `--runs` is attempts **per provider per CAPTCHA type**, from 1 to 20.
 `--concurrency` is the global session cap, from 1 to 3; each provider remains
 limited to one active session including its five-second cleanup cooldown.
+`--exclude-type=hcaptcha,text` leaves those types unrun when a fixture is
+unavailable. The runner checks and executes the remaining types, preserves the
+full protocol plan, and exports the campaign as partial. Excluded types create
+no sessions and do not count as failed attempts.
 Provider and fixture order rotate between rounds. Use the same runner for the
 whole campaign and avoid overlapping other benchmarks or account workloads.
 The preflight checks public fixtures and credential presence, not account access

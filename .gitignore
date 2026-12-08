@@ -45,3 +45,6 @@ coverage/
 
 # Private CAPTCHA campaign evidence; export only allowlisted results.
 .captcha-runs/
+
+# Local Rainbond bindings and secrets
+.rainbond/
