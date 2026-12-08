@@ -91,6 +91,21 @@ test("a provider cannot start its next attempt until the post-cleanup cooldown e
   assert.equal((await running).rows.length, FIXTURES.length);
 });
 
+test("excluded fixtures create no sessions and remain unrun in the original plan", async () => {
+  const selected = configuration({ providers: ["lexmount-light", "lexmount-normal"], rounds: 5 });
+  const result = await runSuite(selected, {
+    excludeTypes: ["hcaptcha", "text"],
+    runAttempt: async task => {
+      assert.ok(!["hcaptcha", "text"].includes(task.fixture.type));
+      return { id: task.id, provider: task.provider, type: task.fixture.type, round: task.round, status: "timeout" };
+    }, save: async () => {}, sleep: async () => {},
+  });
+  assert.equal(result.rows.length, 50);
+  assert.equal(result.not_run.length, 20);
+  assert.equal(result.halted, false);
+  assert.equal(summarize(selected, result.rows).reduce((sum, cell) => sum + cell.not_run, 0), 20);
+});
+
 test("a critical ownership failure stops starts immediately, before its journal save finishes", async () => {
   const started = [];
   const result = await runSuite(config, {

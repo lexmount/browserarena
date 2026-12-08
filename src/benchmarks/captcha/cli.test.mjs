@@ -43,3 +43,13 @@ test("CAPTCHA CLI can skip preflight explicitly", async () => {
     }, {});
   assert.equal(called, true);
 });
+
+test("an unavailable fixture can be excluded without changing the protocol plan", async () => {
+  await runCaptchaCli(["--provider=lexmount-light,lexmount-normal", "--exclude-type=hcaptcha"],
+    "/repository", async (config, output, repository, options) => {
+      assert.equal(config.fixtures.length, 7);
+      assert.deepEqual(options.excludeTypes, ["hcaptcha"]);
+    }, {});
+  for (const value of ["unknown", "hcaptcha,hcaptcha", ""])
+    assert.throws(() => parseCaptchaArgs([`--exclude-type=${value}`], {}));
+});

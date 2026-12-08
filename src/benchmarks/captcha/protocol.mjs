@@ -249,9 +249,12 @@ export function parseSiteverifyDump(text) {
 }
 
 // Plain HTTP checks of every fixture contract; no browser session is created.
-export async function preflight(request = fetch) {
+export async function preflight(request = fetch, { excludeTypes = [] } = {}) {
   const observations = [];
+  const enabled = type => !excludeTypes.includes(type);
+  const results = {};
   const page = async (fixture, marker) => {
+    if (!enabled(fixture.type)) return;
     const { response, text } = await get(request, fixture.url);
     if (!response.ok) throw new Error(`${fixture.type} fixture HTTP ${response.status}`);
     if (!text.includes(marker)) throw new Error(`${fixture.type} fixture sitekey or markup changed`);
@@ -265,46 +268,56 @@ export async function preflight(request = fetch) {
   await page(byType.geetest, "geetest-demo-form");
   await page(byType.text, "simple-captcha-field");
 
-  const turnstile = byType.turnstile, url = new URL(turnstile.verifier, turnstile.url);
-  const response = await post(request, url, JSON.stringify({ widget: "managed", token: "invalid-preflight-token" }),
-    { "content-type": "application/json", "x-zerocaptcha-client": "web" });
-  const verdict = await response.json();
-  if (response.status !== 200 || verdict.success !== false || verdict.testSecret !== false || verdict.widget !== "managed")
-    throw new Error("Turnstile verifier did not reject an invalid token using a real secret");
+  if (enabled("turnstile")) {
+    const turnstile = byType.turnstile, url = new URL(turnstile.verifier, turnstile.url);
+    const response = await post(request, url, JSON.stringify({ widget: "managed", token: "invalid-preflight-token" }),
+      { "content-type": "application/json", "x-zerocaptcha-client": "web" });
+    const verdict = await response.json();
+    if (response.status !== 200 || verdict.success !== false || verdict.testSecret !== false || verdict.widget !== "managed")
+      throw new Error("Turnstile verifier did not reject an invalid token using a real secret");
 
+    results.turnstile_invalid_token = { httpStatus: response.status, success: verdict.success, testSecret: verdict.testSecret };
+  }
   // hCaptcha's published test token passes only under the dummy secret.
-  const hcaptcha = await post(request, byType.hcaptcha.url, new URLSearchParams({
-    demo_text: "", "h-captcha-response": "10000000-aaaa-bbbb-cccc-000000000001" }).toString(),
-  { "content-type": "application/x-www-form-urlencoded" });
-  const siteverify = hcaptcha.ok ? parseSiteverifyDump(await hcaptcha.text()) : null;
-  if (siteverify?.success !== false || !siteverify.errorCodes?.includes("not-using-dummy-secret"))
-    throw new Error("hCaptcha demo did not reject the test token using a real secret");
+  if (enabled("hcaptcha")) {
+    const hcaptcha = await post(request, byType.hcaptcha.url, new URLSearchParams({
+      demo_text: "", "h-captcha-response": "10000000-aaaa-bbbb-cccc-000000000001" }).toString(),
+    { "content-type": "application/x-www-form-urlencoded" });
+    const siteverify = hcaptcha.ok ? parseSiteverifyDump(await hcaptcha.text()) : null;
+    if (siteverify?.success !== false || !siteverify.errorCodes?.includes("not-using-dummy-secret"))
+      throw new Error("hCaptcha demo did not reject the test token using a real secret");
 
-  const v3 = byType["recaptcha-v3"];
-  const v3Response = await post(request, new URL(v3.verifier, v3.url), JSON.stringify({ siteKey: v3.sitekey, answer: "invalid-preflight-token" }));
-  if (v3Response.status !== 200 || (await v3Response.json()).success !== false)
-    throw new Error("reCAPTCHA v3 verifier did not reject an invalid token");
+    results.hcaptcha_test_token = { success: siteverify.success, errorCodes: siteverify.errorCodes };
+  }
+  if (enabled("recaptcha-v3")) {
+    const v3 = byType["recaptcha-v3"];
+    const v3Response = await post(request, new URL(v3.verifier, v3.url), JSON.stringify({ siteKey: v3.sitekey, answer: "invalid-preflight-token" }));
+    if (v3Response.status !== 200 || (await v3Response.json()).success !== false)
+      throw new Error("reCAPTCHA v3 verifier did not reject an invalid token");
 
-  const geetest = byType.geetest;
-  const init = await get(request, `${new URL(geetest.init, geetest.url)}?t=${Date.now()}`);
-  const params = init.response.ok ? JSON.parse(init.text) : null;
-  if (params?.success !== 1 || params.gt !== geetest.gt) throw new Error("GeeTest demo is offline or its gt changed");
-  const gtResponse = await post(request, new URL(geetest.verifier, geetest.url), JSON.stringify({
-    geetest_challenge: params.challenge, geetest_validate: "0".repeat(32), geetest_seccode: `${"0".repeat(32)}|jordan` }));
-  if (gtResponse.status !== 200 || (await gtResponse.json()).success !== false)
-    throw new Error("GeeTest verifier did not reject an invalid answer");
+  }
+  if (enabled("geetest")) {
+    const geetest = byType.geetest;
+    const init = await get(request, `${new URL(geetest.init, geetest.url)}?t=${Date.now()}`);
+    const params = init.response.ok ? JSON.parse(init.text) : null;
+    if (params?.success !== 1 || params.gt !== geetest.gt) throw new Error("GeeTest demo is offline or its gt changed");
+    const gtResponse = await post(request, new URL(geetest.verifier, geetest.url), JSON.stringify({
+      geetest_challenge: params.challenge, geetest_validate: "0".repeat(32), geetest_seccode: `${"0".repeat(32)}|jordan` }));
+    if (gtResponse.status !== 200 || (await gtResponse.json()).success !== false)
+      throw new Error("GeeTest verifier did not reject an invalid answer");
 
+    results.geetest_online = true;
+  }
   // Walmart serves either the protected page or a redirect to its PerimeterX block page.
-  const px = byType.perimeterx;
-  const walmart = await request(px.url, { signal: AbortSignal.timeout(20_000), redirect: "manual" });
-  const location = walmart.headers.get("location") ?? "";
-  const blocked = walmart.status >= 300 && walmart.status < 400 && new URL(location, px.url).href.startsWith("https://www.walmart.com/blocked");
-  if (!blocked && !(walmart.status === 200 && (await walmart.text()).includes(px.appId)))
-    throw new Error(`perimeterx fixture HTTP ${walmart.status} without the PerimeterX app ${px.appId}`);
-  observations.push({ type: "perimeterx", httpStatus: walmart.status, blocked });
+  if (enabled("perimeterx")) {
+    const px = byType.perimeterx;
+    const walmart = await request(px.url, { signal: AbortSignal.timeout(20_000), redirect: "manual" });
+    const location = walmart.headers.get("location") ?? "";
+    const blocked = walmart.status >= 300 && walmart.status < 400 && new URL(location, px.url).href.startsWith("https://www.walmart.com/blocked");
+    if (!blocked && !(walmart.status === 200 && (await walmart.text()).includes(px.appId)))
+      throw new Error(`perimeterx fixture HTTP ${walmart.status} without the PerimeterX app ${px.appId}`);
+    observations.push({ type: "perimeterx", httpStatus: walmart.status, blocked });
 
-  return { checked_at: new Date().toISOString(), observations,
-    turnstile_invalid_token: { httpStatus: response.status, success: verdict.success, testSecret: verdict.testSecret },
-    hcaptcha_test_token: { success: siteverify.success, errorCodes: siteverify.errorCodes },
-    geetest_online: true };
+  }
+  return { checked_at: new Date().toISOString(), observations, excluded_types: excludeTypes, ...results };
 }
