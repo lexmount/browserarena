@@ -73,6 +73,20 @@ test("preflight checks every v5 contract and real-secret rejection without openi
   ]) await assert.rejects(() => preflight(fixtureServer(change).request), error);
 });
 
+test("preflight excludes an unavailable site while keeping the remaining verifier checks", async () => {
+  const broken = fixtureServer({ status: { [by("hcaptcha").url]: 503 } });
+  await assert.rejects(() => preflight(broken.request), /hcaptcha fixture HTTP 503/);
+  const selected = fixtureServer({ status: { [by("hcaptcha").url]: 503 } });
+  const result = await preflight(selected.request, { excludeTypes: ["hcaptcha"] });
+  assert.equal(selected.calls.some(call => call.url === by("hcaptcha").url), false);
+  assert.deepEqual(result.excluded_types, ["hcaptcha"]);
+  assert.equal(result.observations.length, 6);
+  assert.equal(result.geetest_online, true);
+  assert.equal(result.turnstile_invalid_token.success, false);
+  await assert.rejects(() => preflight(fixtureServer({ v3: { success: true } }).request,
+    { excludeTypes: ["hcaptcha"] }), /v3 verifier/);
+});
+
 test("protocol v3 keeps its three fixtures and labels; v4 and v5 declare seven typed columns", () => {
   const v3 = configuration({ version: 3 });
   assert.deepEqual(v3.fixtures, V3_FIXTURES);
