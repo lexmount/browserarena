@@ -25,22 +25,28 @@ Create session → Connect via CDP → Navigate page → Release session
 |---|---|---|---|
 | AWS us-east-1 | t3.micro | linux x64 | v20.20.0 |
 | AWS us-west-1 | t3.micro | linux x64 | v18.20.8 |
+| AWS us-east-2 | t3.medium | linux x64 | v22.23.5 |
+| AWS us-west-2 | t3.small | linux x64 | v22.22.2 |
+
+The us-east-2 runner benchmarks Browser Use from the same region as its browsers. Browser Use's results come from us-east-2 since 2026-11-13; earlier days were run from us-east-1.
+
+The us-west-2 runner benchmarks Lightpanda from the same region as its browsers (`uswest.cloud.lightpanda.io` is in us-west-2). Lightpanda's results come from us-west-2 since 2026-12-08; earlier days were run from us-west-1.
 
 ### Providers
 
 | Provider | Region | Website |
 |---|---|---|
-| Notte | us-west-2 | [notte.cc](https://www.notte.cc) |
+| Notte | us-west-1 | [notte.cc](https://www.notte.cc) |
 | Tilion (beta) | us-east-1 | [tilion.dev](https://tilion.dev) |
 | Browserbase | us-west-2 | [browserbase.com](https://www.browserbase.com) |
 | Steel | us-east-1 | [steel.dev](https://www.steel.dev) |
 | Kernel | us-east-1 | [kernel.sh](https://www.kernel.sh) |
 | Hyperbrowser | us-east-1 | [hyperbrowser.ai](https://www.hyperbrowser.ai) |
 | Anchor Browser | us-east-1 | [anchorbrowser.io](https://www.anchorbrowser.io) |
-| Browser Use | us-east-1 | [browser-use.com](https://www.browser-use.com) |
-| Lightpanda | us-west-1 | [lightpanda.io](https://lightpanda.io) |
-| Lexmount(light) | hk-1 | [browser.lexmount.com](https://browser.lexmount.com) |
-| Lexmount(normal) | hk-1 | [browser.lexmount.com](https://browser.lexmount.com) |
+| Browser Use | us-east-2 | [browser-use.com](https://www.browser-use.com) |
+| Lightpanda | us-west-2 | [lightpanda.io](https://lightpanda.io) |
+| String | Azure eastus2 | [usestring.ai](https://usestring.ai) |
+| SpecStream | Madrid (eu-es) | [specstream.ai](https://specstream.ai) |
 
 Missing a provider? [Open a PR](https://github.com/nottelabs/browserarena/pulls).
 
@@ -59,8 +65,8 @@ proxy for lifecycle and throughput comparisons, and explicitly terminates each
 session through the API. Country-targeted proxy measurements are not yet verified.
 TinyFish's published account limit is five concurrent browser sessions; confirm
 your account limit before requesting higher concurrency. Its browser region is
-not documented, so no region is assigned here. Cost is an unrounded duration
-estimate at $0.002/minute ($0.12/hour); billing-rounding rules are not published.
+not documented, so no region is assigned here. Cost is estimated
+at $0.002 per started minute ($0.12/hour), which TinyFish bills by the minute.
 See the [Browser API reference](https://docs.tinyfish.ai/browser-api/reference)
 and [pricing](https://www.tinyfish.ai/pricing). The US West schedule includes
 TinyFish. Set its key in the runner's `.env` or a separate `.env.tinyfish` file
@@ -93,7 +99,7 @@ Two modes:
 
 ### Browser throughput
 
-`hello-browser` measures how fast you get a browser. The browser throughput benchmark measures what a long-running agent pays once it has one: every session connects, sets a 1920x1080 viewport, and runs loops of ten actions on Wikipedia, each timed on its own.
+`hello-browser` measures how fast you get a browser. The browser throughput benchmark measures what a long-running agent pays once it has one: every session connects, sets a 1920x1080 viewport, and runs loops of ten actions on the Python documentation, each timed on its own.
 
 ```
 navigate → waitForSelector → screenshot → textContent → click
@@ -161,7 +167,7 @@ All providers tested from the same EC2 instances. TCP+TLS round-trip times measu
 | Hyperbrowser | `connect-us-east-1.hyperbrowser.ai` | 9 ms | us-east-1 |
 | Steel | `connect.steel.dev` | 14 ms | us-east-1 |
 | Kernel | `api.onkernel.com` | 14 ms | us-east-1 |
-| Browser Use | `cdp.browser-use.com` | 29 ms | us-east-1 |
+| Browser Use | `cdp.browser-use.com` | 8 ms | us-east-2 |
 | Anchor Browser | `connect.anchorbrowser.io` | 38 ms | us-east-1 |
 | Browserbase | `connect.usw2.browserbase.com` | 62 ms | us-west-1 |
 
@@ -214,17 +220,36 @@ Or deploy directly on Railway:
 
 ### Automated runs
 
-Daily results are produced by `scripts/run-and-publish.sh`, which runs one benchmark for one region's providers (c1 + c10 by default, except TinyFish at c1; 100 measured sessions per concurrency level), stages only that region's `results/` slice, and pushes to `main`. Two EC2 boxes share the script; the cron lines differ in `--region`, and the browser throughput benchmark is a second invocation offset from the first:
+Daily results are produced by `scripts/run-and-publish.sh`, which runs one benchmark for one region's providers (c1 + c10 by default, except TinyFish at c1; 100 measured sessions per concurrency level), stages only that region's `results/` slice, and pushes to `main`. Four EC2 boxes share the script; the cron lines differ in `--region`, and the browser throughput benchmark is a second invocation offset from the first:
 
 ```cron
-# us-east-1 box (Steel, Kernel, Hyperbrowser, Anchor Browser, Browser Use)
+# us-east-1 box (Steel, Kernel, Hyperbrowser, Anchor Browser)
 0 3 * * * /home/ubuntu/browserarena/scripts/run-and-publish.sh --region us-east
 0 21 * * * /home/ubuntu/browserarena/scripts/run-and-publish.sh --region us-east --benchmark browser-throughput --concurrency 1
 
-# us-west-1 box (Notte, Lightpanda, Browserless, TinyFish), staggered 1h to avoid push races
+# us-west-1 box (Notte, Browserless, TinyFish), staggered 1h to avoid push races
 0 4 * * * /home/ubuntu/browserarena/scripts/run-and-publish.sh --region us-west
 0 6 * * * /home/ubuntu/browserarena/scripts/run-and-publish.sh --region us-west --benchmark browser-throughput --concurrency 1
+
+# us-east-2 box (Browser Use), offset from the us-east-1 runs
+30 2 * * * /home/ubuntu/browserarena/scripts/run-and-publish.sh --region us-east-2
+30 20 * * * /home/ubuntu/browserarena/scripts/run-and-publish.sh --region us-east-2 --benchmark browser-throughput --concurrency 1
+
+# us-west-2 box (Lightpanda), offset from the us-west-1 runs
+0 3 * * * /home/ubuntu/browserarena/scripts/run-and-publish.sh --region us-west-2
+0 9 * * * /home/ubuntu/browserarena/scripts/run-and-publish.sh --region us-west-2 --benchmark browser-throughput --concurrency 1
 ```
+
+Notte staging runs on the us-west box too, with the same script, about eight hours before the production Notte run. Its lifecycle run is c1 only: staging keeps fewer warm browsers than c10 needs, so a c10 run there would measure its pool size. `--region staging` runs only `notte-staging` (`https://us-staging.notte.cc`, key `NOTTE_STAGING_API_KEY` in `.env`) and publishes to the private repo [nottelabs/browserarena-staging-results](https://github.com/nottelabs/browserarena-staging-results), cloned next to this checkout (override with `STAGING_RESULTS_DIR`). It refuses to run if that clone is missing or shares this repo's origin, so staging results never reach the public repo. It takes the same checkout lock, so it never overlaps a production run:
+
+```cron
+0 20 * * * /home/ubuntu/browserarena/scripts/run-and-publish.sh --region staging
+0 21 * * * /home/ubuntu/browserarena/scripts/run-and-publish.sh --region staging --benchmark browser-throughput --concurrency 1
+```
+
+The results appear only on the team-only `/internal` page. Its Vercel environment needs `BROWSERARENA_INTERNAL_LINK_SECRET` (at least 32 characters, shared with the Notte console, which links superadmins to it) and `INTERNAL_RESULTS_GITHUB_TOKEN` (read-only access to the private repo). Without a valid session, `/internal` answers 404.
+
+Every day at 22:30 UTC, `.github/workflows/staging-summary.yml` checks staging and posts to the same Slack channel as the regression alerts only when something is red: a missed staging run, a regression against staging's own lifecycle history (the regression detector below, c1; "not judged yet" until staging has 10 run-days), or a gross gap to that day's production Notte run. Production is compared on each lifecycle step's median, throughput and success rate, and a gap counts only at 2× and 100 ms slower, half the throughput, or 10 points less success: staging keeps fewer warm browsers and runs at a busier hour, so smaller and tail gaps measure capacity, not code. It reads the private repo with the `STAGING_RESULTS_TOKEN` secret (read-only). This repo's Actions logs are public, so `web/scripts/post-staging-summary.ts` never prints the numbers in CI; use `--dry-run` locally.
 
 The CAPTCHA benchmark has its own publisher, `scripts/run-captcha-and-publish.sh`, on the us-west box (210 paid sessions a day, one cron line; see [docs/captcha.md](docs/captcha.md#daily-run)):
 
@@ -258,9 +283,9 @@ Notte session release 26ms -> 1.07s (41.2x) since 2026-09-05
 
 Use the `www.` host: the apex 307-redirects, and monitors that don't follow redirects misread the 307.
 
-A metric only counts as regressed when **2 of the last 3 run-days** exceed the baseline by **both** 1.5x and 50ms. That combination is what separates a sustained step change from a one-day spike; a day-over-day check fires on the noise and still misses the real thing. `.github/workflows/regression-alert.yml` posts open/close events to Slack, deduped so one incident is one message.
+A metric only counts as regressed when **2 of the last 3 run-days** exceed the baseline by **both** 1.5x and 50ms. That combination is what separates a sustained step change from a one-day spike; a day-over-day check fires on the noise and still misses the real thing. A latency jump of 2x and 300ms on a single run opens a breach the same day, and an open breach is reported again when it gets 1.5x and 100ms worse than its worst day so far. `.github/workflows/regression-alert.yml` posts these events to Slack, deduped so one incident is one message, plus one per escalation.
 
-See [docs/regression-detection.md](docs/regression-detection.md) for the thresholds, the calibration against real history, and why there is deliberately no fast path below 24 hours.
+See [docs/regression-detection.md](docs/regression-detection.md) for the thresholds, the calibration against real history, and why the one-day fast path exists.
 
 ## Analytics
 

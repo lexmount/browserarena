@@ -1,20 +1,16 @@
 // Providers with a native CAPTCHA solver. Providers without one are listed, with the
 // reason, in web/lib/captcha-data.ts and are never run.
 export const PROVIDERS = ["kernel", "browserbase", "browser-use", "steel", "notte",
-  "hyperbrowser", "anchorbrowser", "browserless", "tilion", "lexmount-light",
-  "lexmount-normal"];
+  "hyperbrowser", "anchorbrowser", "browserless", "tilion", "string", "lexmount-light", "lexmount-normal"];
 // Run by the daily publisher (scripts/run-captcha-and-publish.sh). Left out until
 // their accounts can serve a daily campaign:
 // - tilion: no TILION_API_KEY on the US West runner, so preflight fails;
 // - hyperbrowser: out of credits ("You have reached your credit limit");
-// - browserless: free-plan usage cap reached (every connect returns 401);
-// - lexmount-light / lexmount-normal: no key on the US West runner yet, so
-//   preflight would fail.
+// - browserless: free-plan usage cap reached (every connect returns 401).
 // They stay benchmarked and keep their "No results yet" row on /captcha.
-export const DAILY_EXCLUDED = ["tilion", "hyperbrowser", "browserless",
-  "lexmount-light", "lexmount-normal"];
+export const DAILY_EXCLUDED = ["tilion", "hyperbrowser", "browserless", "lexmount-light", "lexmount-normal"];
 export const DAILY_PROVIDERS = PROVIDERS.filter(provider => !DAILY_EXCLUDED.includes(provider));
-export const PROTOCOL_VERSION = 5;
+export const PROTOCOL_VERSION = 7;
 
 // What a success means for a type. The status a success records follows from it,
 // so a page-level pass or token delivery can never be shown as server acceptance.
@@ -79,7 +75,10 @@ export const V4_FIXTURES = [
   ...V4_ADDED_TYPES,
 ];
 
-export const FIXTURES = [
+// Protocol v5, kept exactly as published so its campaigns still validate and display.
+// By 2026-11-19 democaptcha.com served its hCaptcha page with an unfilled template
+// (data-sitekey="{{ hcaptcha_sitekey }}"), so no solver could pass it.
+export const V5_FIXTURES = [
   { ...TURNSTILE, signal: "server_acceptance" },
   { ...RECAPTCHA, signal: "server_acceptance" },
   // Anti-Captcha's demo form posts to its own URL and prints hCaptcha's siteverify
@@ -90,10 +89,29 @@ export const FIXTURES = [
   ...V4_ADDED_TYPES,
 ];
 
+// v6 reused the v4 fixtures, including hCaptcha's official demo.
+const V6_FIXTURES = V4_FIXTURES.map(fixture => ({ ...fixture }));
+
+export const FIXTURES = [
+  { ...TURNSTILE, signal: "server_acceptance" },
+  { ...RECAPTCHA, signal: "server_acceptance" },
+  // Anti-Captcha's own demo renders hCaptcha explicitly from its script. The widget's
+  // callback POSTs the token to a same-origin verifier, which answers {"result":"ok"} or
+  // "fail" with hCaptcha's siteverify response, and the script then opens the success
+  // page or reloads the form with fail=1. Its secret is real: the test token fails.
+  { type: "hcaptcha", url: "https://anti-captcha.com/demo/?page=hcaptcha_callback", form: "#h-recaptcha",
+    token: 'textarea[name="h-captcha-response"]', sitekey: "e1264df2-1116-41ba-8d10-d08453ea8130",
+    script: "/demo/hcaptcha_callback.js", verifier: "/demo/submit_hcaptcha.php", success: "hcaptcha_success_page",
+    signal: "server_acceptance" },
+  ...V4_ADDED_TYPES,
+];
+
 export function fixturesFor(version) {
   if (version === 3) return V3_FIXTURES;
   if (version === 4) return V4_FIXTURES;
-  if (version === 5) return FIXTURES;
+  if (version === 5) return V5_FIXTURES;
+  if (version === 6) return V6_FIXTURES;
+  if (version === 7) return FIXTURES;
   throw new Error(`Unsupported CAPTCHA protocol version: ${version}`);
 }
 export function signalFor(version, type) {
@@ -148,15 +166,29 @@ export function acceptedTurnstile(verdict) {
     verdict.testSecret === false && verdict.hostname === "zerocaptcha.io" && verdict.widget === "managed";
 }
 
-// The reCAPTCHA v2 and hCaptcha demos POST the form to their own URL. reCAPTCHA v2
-// replaces the form with a success page; the hCaptcha demo prints its siteverify
-// response. A query string could switch a demo's secret, so the receipt URL must match exactly.
+// The URL whose POST response is the page's own verdict: reCAPTCHA v2 posts its form to
+// the demo itself, the hCaptcha demo's callback posts to its verifier. A query string could
+// switch a demo's secret, so the receipt URL must match exactly.
+export function receiptUrl(fixture) {
+  return fixture.type === "hcaptcha" && fixture.success ? new URL(fixture.verifier, fixture.url).href : fixture.url;
+}
+
+// reCAPTCHA v2 replaces the form with a success page. The hCaptcha demo's script opens
+// its success page only when the verifier answered {"result":"ok"}; preflight pins that script.
 export function acceptedOfficial(state, receipt, fixture) {
-  const posted = receipt?.httpStatus === 200 && receipt.method === "POST" && receipt.url === fixture.url;
+  const posted = receipt?.httpStatus === 200 && receipt.method === "POST" && receipt.url === receiptUrl(fixture);
   if (fixture.type === "recaptcha") return posted && state?.accepted === true && state.formPresent === false;
-  if (fixture.type === "hcaptcha") return posted && state?.siteverify?.success === true &&
-    state.siteverify.hostname === fixture.hostname;
+  if (fixture.type === "hcaptcha") {
+    if (fixture.success) return posted && state?.successPage === true;
+    return posted && state?.siteverify?.success === true && state.siteverify.hostname === fixture.hostname;
+  }
   return false;
+}
+
+// The verdict the hCaptcha verifier returns when the harness posts a token itself,
+// because the solver filled the widget without calling the page's callback.
+export function acceptedHcaptcha(verdict) {
+  return verdict?.httpStatus === 200 && verdict.result === "ok";
 }
 
 // Google's documented default threshold is 0.5; the demo itself accepts any score.
@@ -209,7 +241,7 @@ export function summarize(config, rows) {
     const signal = signalFor(config.version, fixture.type), success = SIGNALS[signal].status;
     return { provider, type: fixture.type, signal, planned: config.rounds, attempted: attempts.length,
       verified: count("verified"), token_delivered: count("token_delivered"), page_passed: count("page_passed"),
-      succeeded: count(success), timeout: count("timeout"), rejected: count("rejected"),
+      succeeded: count(success), timeout: count("timeout"), no_answer: count("no_answer"), rejected: count("rejected"),
       error: count("error"), interrupted: count("interrupted"),
       cleanup_errors: attempts.filter(r => r.session_id && !r.cleanup?.released || r.cleanup?.disconnect_error).length,
       not_run: config.rounds - attempts.length,
@@ -234,90 +266,98 @@ async function post(request, url, body, headers = { "content-type": "application
   return request(target, { method: "POST", headers: { ...headers, origin: target.origin }, body,
     signal: AbortSignal.timeout(20_000), redirect: "error" });
 }
-// The democaptcha.com demo prints siteverify's answer as a PHP var_dump:
-//   ["success"]=> bool(false)  ["hostname"]=> string(14) "dummy-key-pass"
-//   ["error-codes"]=> array(1) { [0]=> string(22) "not-using-dummy-secret" }
-// Null when the text holds no verdict; a verdict without a boolean success is invalid.
-export function parseSiteverifyDump(text) {
-  if (typeof text !== "string" || !text.includes('["success"]=>')) return null;
-  const success = /\["success"\]=>\s*bool\((true|false)\)/.exec(text);
-  if (!success) return { success: false, invalid: true };
-  const hostname = /\["hostname"\]=>\s*string\(\d+\)\s*"([^"]*)"/.exec(text)?.[1];
-  const codes = /\["error-codes"\]=>\s*array\(\d+\)\s*\{([^}]*)\}/.exec(text)?.[1];
-  return { success: success[1] === "true", hostname,
-    errorCodes: codes === undefined ? undefined : [...codes.matchAll(/string\(\d+\)\s*"([^"]*)"/g)].map(m => m[1]) };
-}
 
+// The official hCaptcha demo used by v4 and v6 prints its siteverify response.
+export function siteverifyFromHtml(html) {
+  const match = /<pre class="hcaptcha-success"[^>]*>([\s\S]*?)<\/pre>/.exec(html ?? "");
+  if (!match) return null;
+  const text = match[1].replace(/&#34;|&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+  try { return JSON.parse(text); } catch { return { success: false, invalid: true }; }
+}
 // Plain HTTP checks of every fixture contract; no browser session is created.
 export async function preflight(request = fetch, { excludeTypes = [] } = {}) {
   const observations = [];
-  const enabled = type => !excludeTypes.includes(type);
   const results = {};
-  const page = async (fixture, marker) => {
+  const enabled = type => !excludeTypes.includes(type);
+  const page = async (fixture, ...markers) => {
     if (!enabled(fixture.type)) return;
     const { response, text } = await get(request, fixture.url);
     if (!response.ok) throw new Error(`${fixture.type} fixture HTTP ${response.status}`);
-    if (!text.includes(marker)) throw new Error(`${fixture.type} fixture sitekey or markup changed`);
+    if (!markers.every(marker => text.includes(marker))) throw new Error(`${fixture.type} fixture sitekey or markup changed`);
     observations.push({ type: fixture.type, httpStatus: response.status });
   };
   const byType = Object.fromEntries(FIXTURES.map(f => [f.type, f]));
   await page(byType.turnstile, byType.turnstile.sitekey);
   await page(byType.recaptcha, byType.recaptcha.sitekey);
-  await page(byType.hcaptcha, byType.hcaptcha.sitekey);
+  const hcaptchaFixture = byType.hcaptcha;
+  if (enabled("hcaptcha")) {
+  await page(hcaptchaFixture, `src="${hcaptchaFixture.script}"`, 'id="h-recaptcha"');
+  // The script holds the sitekey and the rule that opens the success page only on "ok".
+  const script = await get(request, new URL(hcaptchaFixture.script, hcaptchaFixture.url).href);
+  if (!script.response.ok || ![hcaptchaFixture.sitekey, hcaptchaFixture.verifier, "data.result === 'ok'",
+    `page=${hcaptchaFixture.success}`].every(marker => script.text.includes(marker)))
+    throw new Error("hcaptcha fixture sitekey or markup changed");
+  }
   await page(byType["recaptcha-v3"], 'data-action="demo_action"');
   await page(byType.geetest, "geetest-demo-form");
   await page(byType.text, "simple-captcha-field");
 
   if (enabled("turnstile")) {
-    const turnstile = byType.turnstile, url = new URL(turnstile.verifier, turnstile.url);
-    const response = await post(request, url, JSON.stringify({ widget: "managed", token: "invalid-preflight-token" }),
-      { "content-type": "application/json", "x-zerocaptcha-client": "web" });
-    const verdict = await response.json();
-    if (response.status !== 200 || verdict.success !== false || verdict.testSecret !== false || verdict.widget !== "managed")
-      throw new Error("Turnstile verifier did not reject an invalid token using a real secret");
+  const turnstile = byType.turnstile, url = new URL(turnstile.verifier, turnstile.url);
+  const response = await post(request, url, JSON.stringify({ widget: "managed", token: "invalid-preflight-token" }),
+    { "content-type": "application/json", "x-zerocaptcha-client": "web" });
+  const verdict = await response.json();
+  if (response.status !== 200 || verdict.success !== false || verdict.testSecret !== false || verdict.widget !== "managed")
+    throw new Error("Turnstile verifier did not reject an invalid token using a real secret");
 
     results.turnstile_invalid_token = { httpStatus: response.status, success: verdict.success, testSecret: verdict.testSecret };
   }
+
   // hCaptcha's published test token passes only under the dummy secret.
   if (enabled("hcaptcha")) {
-    const hcaptcha = await post(request, byType.hcaptcha.url, new URLSearchParams({
-      demo_text: "", "h-captcha-response": "10000000-aaaa-bbbb-cccc-000000000001" }).toString(),
-    { "content-type": "application/x-www-form-urlencoded" });
-    const siteverify = hcaptcha.ok ? parseSiteverifyDump(await hcaptcha.text()) : null;
-    if (siteverify?.success !== false || !siteverify.errorCodes?.includes("not-using-dummy-secret"))
-      throw new Error("hCaptcha demo did not reject the test token using a real secret");
+  const hcaptcha = await post(request, receiptUrl(hcaptchaFixture), new URLSearchParams({
+    hash: "10000000-aaaa-bbbb-cccc-000000000001", login: "", pass: "" }).toString(),
+  { "content-type": "application/x-www-form-urlencoded; charset=UTF-8", "x-requested-with": "XMLHttpRequest" });
+  const answer = hcaptcha.ok ? await hcaptcha.json().catch(() => null) : null;
+  const siteverify = answer?.result === "fail" ? answer.recoded : null;
+  if (siteverify?.success !== false || !siteverify["error-codes"]?.includes("not-using-dummy-secret"))
+    throw new Error("hCaptcha demo did not reject the test token using a real secret");
 
-    results.hcaptcha_test_token = { success: siteverify.success, errorCodes: siteverify.errorCodes };
+    results.hcaptcha_test_token = { success: siteverify.success, errorCodes: siteverify["error-codes"] };
   }
+
   if (enabled("recaptcha-v3")) {
-    const v3 = byType["recaptcha-v3"];
-    const v3Response = await post(request, new URL(v3.verifier, v3.url), JSON.stringify({ siteKey: v3.sitekey, answer: "invalid-preflight-token" }));
-    if (v3Response.status !== 200 || (await v3Response.json()).success !== false)
-      throw new Error("reCAPTCHA v3 verifier did not reject an invalid token");
+  const v3 = byType["recaptcha-v3"];
+  const v3Response = await post(request, new URL(v3.verifier, v3.url), JSON.stringify({ siteKey: v3.sitekey, answer: "invalid-preflight-token" }));
+  if (v3Response.status !== 200 || (await v3Response.json()).success !== false)
+    throw new Error("reCAPTCHA v3 verifier did not reject an invalid token");
 
   }
+
   if (enabled("geetest")) {
-    const geetest = byType.geetest;
-    const init = await get(request, `${new URL(geetest.init, geetest.url)}?t=${Date.now()}`);
-    const params = init.response.ok ? JSON.parse(init.text) : null;
-    if (params?.success !== 1 || params.gt !== geetest.gt) throw new Error("GeeTest demo is offline or its gt changed");
-    const gtResponse = await post(request, new URL(geetest.verifier, geetest.url), JSON.stringify({
-      geetest_challenge: params.challenge, geetest_validate: "0".repeat(32), geetest_seccode: `${"0".repeat(32)}|jordan` }));
-    if (gtResponse.status !== 200 || (await gtResponse.json()).success !== false)
-      throw new Error("GeeTest verifier did not reject an invalid answer");
+  const geetest = byType.geetest;
+  const init = await get(request, `${new URL(geetest.init, geetest.url)}?t=${Date.now()}`);
+  const params = init.response.ok ? JSON.parse(init.text) : null;
+  if (params?.success !== 1 || params.gt !== geetest.gt) throw new Error("GeeTest demo is offline or its gt changed");
+  const gtResponse = await post(request, new URL(geetest.verifier, geetest.url), JSON.stringify({
+    geetest_challenge: params.challenge, geetest_validate: "0".repeat(32), geetest_seccode: `${"0".repeat(32)}|jordan` }));
+  if (gtResponse.status !== 200 || (await gtResponse.json()).success !== false)
+    throw new Error("GeeTest verifier did not reject an invalid answer");
 
     results.geetest_online = true;
   }
+
   // Walmart serves either the protected page or a redirect to its PerimeterX block page.
   if (enabled("perimeterx")) {
-    const px = byType.perimeterx;
-    const walmart = await request(px.url, { signal: AbortSignal.timeout(20_000), redirect: "manual" });
-    const location = walmart.headers.get("location") ?? "";
-    const blocked = walmart.status >= 300 && walmart.status < 400 && new URL(location, px.url).href.startsWith("https://www.walmart.com/blocked");
-    if (!blocked && !(walmart.status === 200 && (await walmart.text()).includes(px.appId)))
-      throw new Error(`perimeterx fixture HTTP ${walmart.status} without the PerimeterX app ${px.appId}`);
-    observations.push({ type: "perimeterx", httpStatus: walmart.status, blocked });
+  const px = byType.perimeterx;
+  const walmart = await request(px.url, { signal: AbortSignal.timeout(20_000), redirect: "manual" });
+  const location = walmart.headers.get("location") ?? "";
+  const blocked = walmart.status >= 300 && walmart.status < 400 && new URL(location, px.url).href.startsWith("https://www.walmart.com/blocked");
+  if (!blocked && !(walmart.status === 200 && (await walmart.text()).includes(px.appId)))
+    throw new Error(`perimeterx fixture HTTP ${walmart.status} without the PerimeterX app ${px.appId}`);
+  observations.push({ type: "perimeterx", httpStatus: walmart.status, blocked });
 
   }
+
   return { checked_at: new Date().toISOString(), observations, excluded_types: excludeTypes, ...results };
 }

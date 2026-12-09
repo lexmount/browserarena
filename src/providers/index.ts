@@ -4,7 +4,7 @@ import { SteelProvider } from "./steel.js";
 import { AnchorBrowserProvider } from "./anchorbrowser.js";
 import { HyperbrowserProvider } from "./hyperbrowser.js";
 import { KernelProvider, KernelHeadfulProvider } from "./kernel.js";
-import { NotteProvider } from "./notte.js";
+import { NotteProvider, notteStagingTarget } from "./notte.js";
 import { BrowserUseProvider } from "./browser-use.js";
 import { TilionProvider } from "./tilion.js";
 import { LightpandaProvider } from "./lightpanda.js";
@@ -13,6 +13,8 @@ import { CloudflareProvider } from "./cloudflare.js";
 import { AwsAgentCoreProvider } from "./aws-agentcore.js";
 import { TinyFishProvider } from "./tinyfish.js";
 import { LexmountLightProvider, LexmountNormalProvider } from "./lexmount.js";
+import { StringProvider } from "./string.js";
+import { SpecStreamProvider } from "./specstream.js";
 
 export function getRequiredEnvVarsForProvider(name: string): string[] {
   const key = name.trim().toLowerCase();
@@ -25,6 +27,8 @@ export function getRequiredEnvVarsForProvider(name: string): string[] {
   if (key === "kernel") return ["KERNEL_API_KEY"];
   if (key === "kernel-headed" || key === "kernel-headful") return ["KERNEL_API_KEY"];
   if (key === "notte") return ["NOTTE_API_KEY"];
+  // Notte staging (us-staging.notte.cc). Results go to a private repo only.
+  if (key === "notte-staging") return ["NOTTE_STAGING_API_KEY"];
   if (key === "browser-use" || key === "browseruse" || key === "bu")
     return ["BROWSER_USE_API_KEY"];
   if (key === "tilion") return ["TILION_API_KEY"];
@@ -32,12 +36,13 @@ export function getRequiredEnvVarsForProvider(name: string): string[] {
     return ["LIGHTPANDA_API_KEY"];
   if (key === "browserless") return ["BROWSERLESS_API_KEY"];
   if (key === "tinyfish") return ["TINYFISH_API_KEY"];
-  if (key === "lexmount-light" || key === "lexmount-normal")
-    return ["LEXMOUNT_API_KEY", "LEXMOUNT_PROJECT_ID"];
+  if (key === "lexmount-light" || key === "lexmount-normal") return ["LEXMOUNT_API_KEY", "LEXMOUNT_PROJECT_ID"];
+  if (key === "string") return ["STRING_API_KEY"];
   if (key === "cloudflare" || key === "cf")
     return ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN"];
   // Credentials come from the standard AWS chain, which may not use env vars.
   if (key === "aws-agentcore" || key === "agentcore") return ["AWS_REGION"];
+  if (key === "specstream") return ["SPECSTREAM_API_KEY"];
   throw new Error(`Unknown provider: ${name}`);
 }
 
@@ -58,6 +63,7 @@ export function resolveProvider(name: string): ProviderClient {
   if (key === "kernel-headed" || key === "kernel-headful")
     return new KernelHeadfulProvider();
   if (key === "notte") return new NotteProvider();
+  if (key === "notte-staging") return new NotteProvider(notteStagingTarget());
   if (key === "browser-use" || key === "browseruse" || key === "bu")
     return new BrowserUseProvider();
   if (key === "tilion") return new TilionProvider();
@@ -66,8 +72,10 @@ export function resolveProvider(name: string): ProviderClient {
   if (key === "tinyfish") return new TinyFishProvider();
   if (key === "lexmount-light") return new LexmountLightProvider();
   if (key === "lexmount-normal") return new LexmountNormalProvider();
+  if (key === "string") return new StringProvider();
   if (key === "cloudflare" || key === "cf") return new CloudflareProvider();
   if (key === "aws-agentcore" || key === "agentcore")
     return new AwsAgentCoreProvider();
+  if (key === "specstream") return new SpecStreamProvider();
   throw new Error(`Unknown provider: ${name}`);
 }

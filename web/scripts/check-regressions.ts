@@ -15,14 +15,22 @@
 
 import {
   breachingMetricsAt,
+  escalatedMetricsAt,
   evaluateSeries,
   DEFAULT_CONFIG,
   METRIC_SPECS,
+  type Escalation,
   type MetricKey,
   type MetricVerdict,
   type SeriesHealth,
 } from "../lib/regression";
+import fs from "node:fs";
+import path from "node:path";
+
+import { loadCaptchaCampaigns } from "../lib/captcha-data";
+import { captchaStaleness, CAPTCHA_STALENESS_HOURS } from "../lib/captcha-staleness";
 import { loadHistoricalLeaderboard } from "../lib/data";
+import { newRunDays, runDayKey } from "../lib/new-run-days";
 import type { HistoricalProviderPoint } from "../lib/data-shared";
 
 type Mode = "edge" | "staleness" | "digest";
@@ -111,10 +119,15 @@ function fmt(v: MetricVerdict, value: number): string {
 }
 
 function metricLine(v: MetricVerdict): string {
+  const value = v.fast ? v.latest : v.current;
   const head =
     v.unit === "percent"
       ? `*${v.label}*  ${fmt(v, v.baseline)} → ${fmt(v, v.current)}  (${v.delta.toFixed(1)} pts)`
-      : `*${v.label}*  ${fmt(v, v.baseline)} → ${fmt(v, v.current)}  *${v.ratio.toFixed(1)}×*  (+${fmt(v, v.delta)})`;
+      : `*${v.label}*  ${fmt(v, v.baseline)} → ${fmt(v, value)}  *${v.ratio.toFixed(1)}×*  (+${fmt(v, v.delta)})`;
+  const persistence = v.fast
+    ? `latest run alone is ≥${DEFAULT_CONFIG.fastRatio}× and ≥${DEFAULT_CONFIG.fastAbsMs}ms over baseline · not yet confirmed by a second day`
+    : `breached ${v.breachDays} of the last ${DEFAULT_CONFIG.recentDays} days` +
+      (v.onsetDate ? ` · first bad day ${v.onsetDate}` : "");
   const spark = sparkline(v.sparkline.map((s) => s.value));
   const nums = v.sparkline
     .slice(-7)
@@ -122,8 +135,7 @@ function metricLine(v: MetricVerdict): string {
     .join(" ");
   return [
     head,
-    `breached ${v.breachDays} of the last ${DEFAULT_CONFIG.recentDays} days` +
-      (v.onsetDate ? ` · first bad day ${v.onsetDate}` : ""),
+    persistence,
     "`" + spark + "`  " + nums,
   ].join("\n");
 }
@@ -184,6 +196,62 @@ function openedMessage(series: SeriesHealth, opened: MetricVerdict[], sha: strin
   return { text: `Regression: ${series.summary}`, blocks };
 }
 
+function worseMessage(series: SeriesHealth, worse: Escalation[], sha: string | undefined) {
+  const ms = (v: number) => (v >= 1000 ? `${(v / 1000).toFixed(2)}s` : `${Math.round(v)}ms`);
+  const lines = worse.map((e) => {
+    const verdict = series.metrics.find((m) => m.metric === e.metric);
+    const baseline = verdict ? ` · baseline ${ms(verdict.baseline)}` : "";
+    return (
+      `*${e.label}*  ${ms(e.previousWorst)} → ${ms(e.latest)}  *${(e.latest / e.previousWorst).toFixed(1)}×*\n` +
+      `worst earlier day ${e.previousWorstDate} · open since ${e.onsetDate}${baseline}`
+    );
+  });
+  return {
+    text: `Worse: ${series.displayName} c${series.concurrency} ${worse.map((e) => `${e.label} ${ms(e.latest)}`).join(", ")}`,
+    blocks: [
+      {
+        type: "header",
+        text: {
+          type: "plain_text",
+          text: `📈 Worse — ${series.displayName} (hello-browser, c${series.concurrency})`,
+          emoji: true,
+        },
+      },
+      { type: "section", text: { type: "mrkdwn", text: lines.join("\n\n") } },
+      {
+        type: "context",
+        elements: [
+          {
+            type: "mrkdwn",
+            text:
+              `An open regression got ≥${DEFAULT_CONFIG.escalateRatio}× and ≥${DEFAULT_CONFIG.escalateAbsMs}ms worse ` +
+              `than its worst day so far · last run ${series.lastRunDate}`,
+          },
+        ],
+      },
+      {
+        type: "actions",
+        elements: [
+          {
+            type: "button",
+            text: { type: "plain_text", text: "View chart" },
+            url: `${SITE}/?concurrency=${series.concurrency}`,
+          },
+          ...(sha
+            ? [
+                {
+                  type: "button",
+                  text: { type: "plain_text", text: "Results commit" },
+                  url: `https://github.com/nottelabs/browserarena/commit/${sha}`,
+                },
+              ]
+            : []),
+        ],
+      },
+    ],
+  };
+}
+
 function recoveredMessage(series: SeriesHealth, closed: MetricKey[]) {
   const labels = closed
     .map((k) => METRIC_SPECS.find((s) => s.key === k)?.label ?? k)
@@ -231,6 +299,44 @@ function staleMessage(series: SeriesHealth, healthy: string[]) {
   };
 }
 
+function captchaStaleMessage(latest: string, ageHours: number) {
+  const hours = Math.round(ageHours);
+  return {
+    text: `No CAPTCHA results in ${hours}h`,
+    blocks: [
+      {
+        type: "section",
+        text: {
+          type: "mrkdwn",
+          text:
+            `⚠️ *No CAPTCHA results in ${hours}h*\n` +
+            `Last campaign finished \`${latest}\` (expected daily). ` +
+            "A halted campaign leaves `.captcha-runs/needs-review` on the US West runner, " +
+            "and later runs refuse to start until it is reconciled and removed. " +
+            "See `docs/captcha.md` (Daily run) and `logs/cron-*-us-west-captcha.log`.",
+        },
+      },
+    ],
+  };
+}
+
+/**
+ * The CAPTCHA campaign publishes once a day from the US West runner, so it is
+ * checked once, on the scheduled staleness run, and repeats daily until fixed.
+ */
+async function checkCaptcha(options: Options): Promise<number> {
+  if (options.mode !== "staleness") return 0;
+  const now = options.asOf ? new Date(`${options.asOf}T23:59:59.000Z`) : new Date();
+  const result = captchaStaleness(await loadCaptchaCampaigns(), now);
+  console.error(
+    `[check-regressions] captcha latest=${result?.latest ?? "none"} ` +
+      `age=${result ? Math.round(result.ageHours) : "n/a"}h limit=${CAPTCHA_STALENESS_HOURS}h`
+  );
+  if (!result?.stale) return 0;
+  await post(captchaStaleMessage(result.latest, result.ageHours), options);
+  return 1;
+}
+
 async function post(payload: unknown, options: Options): Promise<void> {
   if (options.dryRun) {
     console.log(JSON.stringify(payload, null, 2));
@@ -271,7 +377,23 @@ async function main(): Promise<number> {
   for (const [i, concurrency] of options.concurrency.entries()) {
     events += await runOne(options, scope, concurrency, i === 0);
   }
+  events += await checkCaptcha(options);
   return options.strict && events > 0 ? 1 : 0;
+}
+
+/**
+ * The run-days the triggering push added, from CHANGED_RESULT_FILES (set by
+ * the workflow on push events). Null when unset, as on a manual or scheduled
+ * run, which then reports every edge as before.
+ */
+function pushedRunDays(): Set<string> | null {
+  const changed = process.env.CHANGED_RESULT_FILES;
+  if (changed === undefined) return null;
+  return newRunDays(changed, (file) => {
+    const full = path.join(process.cwd(), "..", file);
+    if (!fs.existsSync(full)) return null;
+    return fs.readFileSync(full, "utf8").split("\n").find((l) => l.trim()) ?? null;
+  });
 }
 
 async function runOne(
@@ -293,7 +415,14 @@ async function runOne(
   let events = 0;
   const healthy: string[] = [];
   const staleSeries: SeriesHealth[] = [];
-  const pending: { series: SeriesHealth; opened: MetricVerdict[]; closed: MetricKey[] }[] = [];
+  const pending: {
+    series: SeriesHealth;
+    opened: MetricVerdict[];
+    closed: MetricKey[];
+    worse: Escalation[];
+    repeat?: boolean;
+  }[] = [];
+  const pushed = options.mode === "edge" && !options.asOf ? pushedRunDays() : null;
 
   for (const provider of history.providers) {
     const points = truncate(provider.points);
@@ -317,6 +446,13 @@ async function runOne(
     const yesterday = breachingMetricsAt(points, n - 2);
     if (today === null) continue;
 
+    // A push that did not add this series' latest run-day already had its
+    // open/close events posted by the push that did.
+    if (pushed && !pushed.has(runDayKey(provider.provider, points[n - 1].date, concurrency))) {
+      pending.push({ series, opened: [], closed: [], worse: [], repeat: true });
+      continue;
+    }
+
     const opened = [...today].filter((m) => !yesterday?.has(m));
     const closed = yesterday ? [...yesterday].filter((m) => !today.has(m)) : [];
     pending.push({
@@ -325,12 +461,13 @@ async function runOne(
         .filter((m) => opened.includes(m.metric))
         .sort((a, b) => b.ratio - a.ratio),
       closed,
+      worse: escalatedMetricsAt(points, n - 1),
     });
   }
 
   const sha = process.env.GITHUB_SHA;
 
-  for (const { series, opened, closed } of pending) {
+  for (const { series, opened, closed, worse } of pending) {
     const isStale = series.status === "stale";
 
     if (options.mode === "digest") {
@@ -347,6 +484,10 @@ async function runOne(
     if (options.mode === "edge" && !isStale) {
       if (opened.length > 0) {
         await post(openedMessage(series, opened, sha), options);
+        events++;
+      }
+      if (worse.length > 0) {
+        await post(worseMessage(series, worse, sha), options);
         events++;
       }
       if (closed.length > 0) {
@@ -376,8 +517,10 @@ async function runOne(
       const parts = [
         p.opened.length ? `opened=${p.opened.map((m) => m.metric).join(",")}` : null,
         p.closed.length ? `closed=${p.closed.join(",")}` : null,
+        p.worse.length ? `worse=${p.worse.map((e) => e.metric).join(",")}` : null,
       ].filter(Boolean);
-      return `${p.series.provider}: ${parts.length ? parts.join(" ") : "no change"} (${p.series.status})`;
+      const change = p.repeat ? "no new run-day in this push" : parts.length ? parts.join(" ") : "no change";
+      return `${p.series.provider}: ${change} (${p.series.status})`;
     })
     .join("\n");
   console.error(

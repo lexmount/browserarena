@@ -2,6 +2,7 @@ node_modules/
 dist/
 !results/.gitkeep
 results/**/*.log
+regions/*/results/**/*.log
 logs/
 recordings/
 !web-app/web/public/recordings/
@@ -13,6 +14,7 @@ recordings/
 !web/**/*.css
 .vercel
 .next/
+web/.results-index.json
 TODO.md
 
 # Certificates / private keys

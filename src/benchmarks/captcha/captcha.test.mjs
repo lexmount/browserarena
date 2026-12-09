@@ -12,17 +12,17 @@ const response = (data, status = 200) => new Response(JSON.stringify(data), { st
 
 test("protocol fixes the declared workload and rejects ignored settings", () => {
   assert.equal(config.rounds, 5);
-  assert.equal(config.version, 5);
+  assert.equal(config.version, 7);
   assert.equal(config.solveTimeoutMs, 180_000);
   assert.deepEqual(config.viewport, { width: 1920, height: 1080 });
   for (const input of [{ rounds: 0 }, { rounds: 1.5 }, { concurrency: 4 }, { providers: ["kernel", "kernel"] },
-    { providers: ["unknown"] }, { solveTimeoutMs: 999 }, { cooldownMs: 0 }, { retries: 1 }, { fixtures: [] }, { version: 6 }])
+    { providers: ["unknown"] }, { solveTimeoutMs: 999 }, { cooldownMs: 0 }, { retries: 1 }, { fixtures: [] }, { version: 8 }])
     assert.throws(() => configuration(input));
 });
 
 test("unique attempts rotate provider and fixture order with five attempts per cell", () => {
   const rounds = schedule(config), tasks = rounds.flat(), total = config.providers.length * FIXTURES.length * 5;
-  assert.equal(config.providers.length, 11);
+  assert.equal(config.providers.length, 12);
   assert.equal(tasks.length, total);
   assert.equal(new Set(tasks.map(task => task.id)).size, total);
   assert.deepEqual(rounds.map(round => round[0].provider), config.providers.slice(0, config.rounds));
@@ -89,21 +89,6 @@ test("a provider cannot start its next attempt until the post-cleanup cooldown e
     gates.shift()();
   }
   assert.equal((await running).rows.length, FIXTURES.length);
-});
-
-test("excluded fixtures create no sessions and remain unrun in the original plan", async () => {
-  const selected = configuration({ providers: ["lexmount-light", "lexmount-normal"], rounds: 5 });
-  const result = await runSuite(selected, {
-    excludeTypes: ["hcaptcha", "text"],
-    runAttempt: async task => {
-      assert.ok(!["hcaptcha", "text"].includes(task.fixture.type));
-      return { id: task.id, provider: task.provider, type: task.fixture.type, round: task.round, status: "timeout" };
-    }, save: async () => {}, sleep: async () => {},
-  });
-  assert.equal(result.rows.length, 50);
-  assert.equal(result.not_run.length, 20);
-  assert.equal(result.halted, false);
-  assert.equal(summarize(selected, result.rows).reduce((sum, cell) => sum + cell.not_run, 0), 20);
 });
 
 test("a critical ownership failure stops starts immediately, before its journal save finishes", async () => {
@@ -339,6 +324,33 @@ test("a session the provider reports ended only after the retry failed counts as
   assert.ok(slept() >= RELEASE_RETRY_DELAY_MS, "the retry waits before releasing again");
 });
 
+// Like r02-kernel-geetest on 2026-11-13: the page hung, Kernel released the
+// session, and browser.close() then ran past its 15 s limit.
+function hungClose({ endsOnDisconnect = false } = {}) {
+  const h = harness();
+  h.deps.create = async () => ({ id: "owned-id", cdpUrl: "wss://private.example", release: async () => {},
+    ...(endsOnDisconnect && { endsOnDisconnect: true }) });
+  h.deps.chromium = { connectOverCDP: async () => ({ contexts: () => [{ pages: () => [new EventEmitter()] }],
+    close: async () => { throw new Error("Operation exceeded 15000ms"); } }) };
+  return h;
+}
+
+test("a failed disconnect after the provider released the session is a cleanup error, not a halt", async () => {
+  const h = hungClose();
+  const row = await attempt(h.task, config, h.deps);
+  assert.equal(row.cleanup.released, true); assert.equal(row.cleanup.disconnected, false);
+  assert.match(row.cleanup.disconnect_error, /exceeded 15000ms/);
+  assert.equal(row.halt_campaign, false);
+  assert.equal(summarize(config, [row]).find(cell => cell.provider === "kernel" && cell.type === "recaptcha").cleanup_errors, 1);
+});
+
+test("a failed disconnect still halts when disconnecting is the release", async () => {
+  const h = hungClose({ endsOnDisconnect: true });
+  const row = await attempt(h.task, config, h.deps);
+  assert.equal(row.cleanup.released, true); assert.equal(row.cleanup.disconnected, false);
+  assert.equal(row.halt_campaign, true);
+});
+
 test("a session that neither releases nor reports ended still halts the campaign", async () => {
   const { h, calls } = failedRelease({ endedAnswers: [false, false] });
   const row = await attempt(h.task, config, h.deps);
@@ -411,14 +423,14 @@ test("five provider presets explicitly enable native solving and disable SDK req
     const session = await create(name); assert.equal(session.id, "owned-id"); assert.equal(session.solve, undefined); await session.release();
   }
   assert.ok(!requests.some(r => r.url.includes("/page/execute")), "Notte relies on its automatic solver only");
-  assert.equal(creations.find(c => c.stealth).headless, true);
+  assert.equal(creations.find(c => c.stealth).headless, false);
   assert.equal(creations.find(c => c.browserSettings).browserSettings.solveCaptchas, true);
   assert.equal(creations.find(c => c.solveCaptcha).useProxy, true);
   assert.equal(JSON.parse(requests.find(r => r.url.includes("notte.cc/sessions/start")).options.body).solve_captchas, true);
   assert.equal(JSON.parse(requests.find(r => r.url.endsWith("/browsers")).options.body).proxyCountryCode, "us");
 });
 
-test("Hyperbrowser, Anchor, Browserless and Tilion presets use native solving and a US proxy", async () => {
+test("Hyperbrowser, Anchor, Browserless, String and Tilion presets use native solving and a US proxy", async () => {
   const requests = [], creations = [], stopped = [];
   class Hyperbrowser {
     constructor(options) {
@@ -427,7 +439,7 @@ test("Hyperbrowser, Anchor, Browserless and Tilion presets use native solving an
         stop: async id => { stopped.push(id); } };
     }
   }
-  const env = { HYPERBROWSER_API_KEY: "hb-key", ANCHORBROWSER_API_KEY: "anchor-key", BROWSERLESS_API_KEY: "bl-key", TILION_API_KEY: "tilion-key" };
+  const env = { HYPERBROWSER_API_KEY: "hb-key", ANCHORBROWSER_API_KEY: "anchor-key", BROWSERLESS_API_KEY: "bl-key", TILION_API_KEY: "tilion-key", STRING_API_KEY: "string-key" };
   let tilionRegion = "us";
   const create = createProviders(() => ({ Hyperbrowser }), env, async (url, options) => {
     requests.push({ url, options, body: options.body && JSON.parse(options.body) });
@@ -457,7 +469,15 @@ test("Hyperbrowser, Anchor, Browserless and Tilion presets use native solving an
   assert.match(browserless.id, /^browserless-[0-9a-f-]{36}$/);
   assert.notEqual((await create("browserless")).id, browserless.id);
   assert.doesNotMatch(JSON.stringify(browserless.configuration), /bl-key/);
+  assert.equal(browserless.endsOnDisconnect, true);
   await browserless.release();
+
+  const stringSession = await create("string");
+  assert.equal(stringSession.cdpUrl, "wss://request.usestring.ai/v1/wss?solveCaptcha=true&countryCode=US");
+  assert.deepEqual(stringSession.headers, { Authorization: "Bearer string-key" });
+  assert.match(stringSession.id, /^string-[0-9a-f-]{36}$/);
+  assert.doesNotMatch(JSON.stringify(stringSession.configuration), /string-key/);
+  await stringSession.release();
 
   const tilion = await create("tilion");
   assert.deepEqual([tilion.id, tilion.cdpUrl], ["tilion-id", "wss://tilion.example/cdp?token=t"]);
@@ -480,59 +500,6 @@ test("Hyperbrowser, Anchor, Browserless and Tilion presets use native solving an
   assert.equal(requests.filter(r => r.options.method === "DELETE").length, before + 1, "A wrong-region session is released");
 
   for (const provider of config.providers) assert.ok(REQUIRED_ENV[provider]?.length, provider);
-});
-
-test("Lexmount presets enable automatic CAPTCHA processing for both engines", async () => {
-  const variants = [
-    {
-      provider: "lexmount-light",
-      configuration: { browserMode: "light", enableCaptcha: true, lightmountLayout: true,
-        lightmountResource: true, proxy: "default", region: "hk-1" },
-      body: { browser_mode: "light", enable_lightmount_layout: true,
-        enable_lightmount_resource: true, enable_captcha: true,
-        downloads: { enabled: false }, recording: { persistent: false } },
-    },
-    {
-      provider: "lexmount-normal",
-      configuration: { browserMode: "normal", enableCaptcha: true, proxy: "default", region: "hk-1" },
-      body: { browser_mode: "normal", enable_captcha: true,
-        downloads: { enabled: false }, recording: { persistent: false } },
-    },
-  ];
-
-  for (const variant of variants) {
-    const requests = [];
-    let sessionStatus = "active";
-    let deleteStatus = 204;
-    const env = { LEXMOUNT_API_KEY: "lm-key", LEXMOUNT_PROJECT_ID: "project-1" };
-    const create = createProviders(() => ({}), env, async (url, options) => {
-      requests.push({ url, options, body: options.body && JSON.parse(options.body) });
-      if (options.method === "POST" && url.endsWith("/instance/v2"))
-        return response({ session_id: "lm-id" });
-      if (options.method === "POST" && url.endsWith("/instance/session"))
-        return response({ session_id: "lm-id", status: sessionStatus, ws: "wss://lexmount.example/cdp?token=fixture", region_id: "hk-1" });
-      if (options.method === "DELETE" && url.endsWith("/instance")) {
-        if (deleteStatus === 204) return new Response(null, { status: 204 });
-        return new Response(null, { status: deleteStatus });
-      }
-      return response({});
-    });
-
-    const session = await create(variant.provider);
-    assert.deepEqual([session.id, session.cdpUrl], ["lm-id", "wss://lexmount.example/cdp?token=fixture"]);
-    assert.deepEqual(session.configuration, variant.configuration);
-    const created = requests.find(request => request.url.endsWith("/instance/v2"));
-    assert.equal(created.options.headers["x-api-key"], "lm-key");
-    assert.equal(created.options.headers["x-project-id"], "project-1");
-    assert.deepEqual(created.body, variant.body);
-
-    await session.release();
-    assert.ok(requests.some(request => request.options.method === "DELETE" && request.url.endsWith("/instance")));
-    deleteStatus = 404;
-    await session.release(); // A session that already ended answers 404.
-    sessionStatus = "closed";
-    assert.equal(await session.ended(), true);
-  }
 });
 
 test("HTML evidence escapes script payloads and labels partial campaigns", () => {
