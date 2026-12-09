@@ -1,9 +1,10 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { getResultsDir } from "./data";
-import { CAMPAIGN_ID, validateCampaign, type CaptchaCell, type CaptchaType, type PublicCampaign } from "../../src/benchmarks/captcha/publication";
+import { CAMPAIGN_ID, campaignCells, validateCampaign, type CaptchaCell, type CaptchaType, type PublicCampaign } from "../../src/benchmarks/captcha/publication";
 import { SUCCESS_WORDS } from "./captcha-leaderboard";
 import { PROVIDERS } from "../../src/benchmarks/captcha/protocol.mjs";
+import { baseResultsDir } from './comparison-release';
 
 /** Providers the runner benchmarks today; newer ones may be missing from older runs. */
 export const CAPTCHA_PROVIDERS: readonly string[] = PROVIDERS;
@@ -52,5 +53,37 @@ export async function loadCaptchaCampaigns(directory = path.join(getResultsDir()
     return campaign;
   }));
   return campaigns.sort((a, b) => b.started_at.localeCompare(a.started_at) || a.id.localeCompare(b.id));
+}
+/** A manually completed campaign remains addressable outside the frozen release. */
+export async function loadCaptchaCampaignById(id: string) {
+  if (!CAMPAIGN_ID.test(id)) return null;
+  for (const directory of new Set([getResultsDir(), baseResultsDir()])) {
+    try {
+      const campaign = validateCampaign(JSON.parse(await fs.readFile(path.join(directory, 'captcha', `${id}.json`), 'utf8')));
+      if (campaign.id !== id) throw new Error('CAPTCHA campaign filename and ID disagree');
+      return campaign;
+    } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+  }
+  return null;
+}
+
+export function compareCaptchaCampaigns(campaigns: PublicCampaign[], ids: string[]) {
+  const sources = ids.map(id => {
+    const source = campaigns.find(c => c.id === id);
+    if (!source) throw new Error('Comparison CAPTCHA source is missing');
+    return source;
+  });
+  if (!sources.length || sources.some(c => c.protocol_version !== sources[0].protocol_version
+    || JSON.stringify(c.types) !== JSON.stringify(sources[0].types))) throw new Error('Cannot compare different CAPTCHA protocols');
+  // One source per provider: a later source replaces its previous measurement.
+  const owner = new Map<string, PublicCampaign>();
+  for (const source of sources) for (const provider of source.providers) owner.set(provider, source);
+  const providers = [...owner.keys()];
+  const cells = sources.flatMap(source => campaignCells(source).filter(cell => owner.get(cell.provider) === source));
+  const columns = sources[0].types.filter(type => providers.every(provider =>
+    cells.some(cell => cell.provider === provider && cell.type === type.id && cell.attempted > 0)));
+  if (!columns.length) throw new Error('No common measured CAPTCHA types');
+  const attempts = sources.flatMap(source => source.attempts.filter(row => owner.get(row.provider) === source));
+  return { providers, attempts, cells, columns, sources, protocol_version: sources[0].protocol_version };
 }
 

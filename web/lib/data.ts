@@ -3,6 +3,7 @@ import path from "path";
 import { getMedianCostUsd, getPricePerHour, getPerSessionFee } from "./pricing";
 import { HIDDEN_PROVIDER_IDS, PROVIDERS_BY_ID } from "./providers";
 import { fsResultsStore, resultsStoreFor, type ResultsStore } from "./results-store";
+import { comparisonResultsDir } from './comparison-release';
 
 export type {
   PercentileType,
@@ -203,7 +204,7 @@ function buildFailureInsights(
 }
 
 export function getResultsDir(): string {
-  return path.join(process.cwd(), "..", "results");
+  return comparisonResultsDir();
 }
 
 /**

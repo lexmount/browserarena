@@ -57,7 +57,7 @@ function providerInfo(provider: string) {
 // then by the median time of successful attempts. Providers with no attempts,
 // benchmarked providers missing from this run (with their note) and providers
 // without native solving follow, unranked.
-export function captchaLeaderboard(campaign: PublicCampaign, cells: CaptchaCell[], columns: CaptchaTypeColumn[], unsupported: Record<string, string>, notes: Record<string, string> = {}): CaptchaRow[] {
+export function captchaLeaderboard(campaign: Pick<PublicCampaign, 'providers' | 'attempts'>, cells: CaptchaCell[], columns: CaptchaTypeColumn[], unsupported: Record<string, string>, notes: Record<string, string> = {}): CaptchaRow[] {
   const rows: CaptchaRow[] = campaign.providers.map(provider => {
     const results = columns.map(column => {
       const cell = cells.find(item => item.provider === provider && item.type === column.id);

@@ -10,6 +10,7 @@ import { FooterWordmark } from "@/components/footer-wordmark";
 import { BenchmarkSidebar } from "./sidebar";
 import { BENCHMARK_TITLES } from "./benchmark-title";
 import styles from "./benchmark.module.css";
+import { comparisonRelease } from '@/lib/comparison-release';
 
 const pageStripe = { backgroundImage: "repeating-linear-gradient(45deg, transparent, transparent 9px, var(--border) 9px, var(--border) 10px)" };
 
@@ -85,6 +86,7 @@ export function BenchmarkShell({ children, benchmark, country = "US", date, conc
   simulated?: boolean;
   inPage?: boolean;
 }) {
+  const release = preview ? null : comparisonRelease();
   const prefetchHrefs = preview ? [] : [
     "/",
     "/proxies",
@@ -97,6 +99,11 @@ export function BenchmarkShell({ children, benchmark, country = "US", date, conc
     <PrefetchLinks hrefs={prefetchHrefs} />
     <PageNavBar home={preview ? "/test?benchmark=all" : "/"} />
     <main className={mainClassName}>
+      {release && <aside className="mb-5 rounded-md border border-border bg-background px-4 py-3 text-sm text-muted-foreground" aria-label="Comparison release">
+        <strong className="text-foreground">Comparison release · {release.date}</strong>
+        {' · '}Fresh Lexmount measurements and official published baselines. Original measurement times and runner locations are retained.
+        {' '}<Link href="/release" className="underline">Sources and test conditions</Link>
+      </aside>}
       <BenchmarkNavigationProvider className={styles.dashboard}>
         {inPage ? <div className={styles.inPageLayout}>
           <BenchmarkSidebar benchmark={benchmark} country={country} date={date} simulated={simulated} concurrency={concurrency} concurrencyLevels={concurrencyLevels} publicRoutes={!preview} proxyBasePath={preview ? "/test-compressed" : "/proxies"} lifecycleQuery={lifecycleQuery} sort={sort} inPage />
