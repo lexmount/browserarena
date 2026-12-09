@@ -20,7 +20,7 @@ export async function GET(request: NextRequest) {
   if (!secret || !sub) {
     return new NextResponse("Not found", { status: 404, headers: NO_STORE });
   }
-  const response = NextResponse.redirect(new URL("/internal", request.url), { status: 303, headers: NO_STORE });
+  const response = new NextResponse(null, { status: 303, headers: { ...NO_STORE, Location: "/internal" } });
   response.cookies.set(INTERNAL_SESSION_COOKIE, createSession(sub, secret), {
     httpOnly: true,
     secure: request.nextUrl.protocol === "https:",
