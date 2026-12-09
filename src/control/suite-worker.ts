@@ -151,7 +151,7 @@ try {
       sessionsStarted = true;
       await command(args, `${benchmark}-${provider}`);
     }
-    validateRun(directory, benchmark);
+    validateRun(directory, benchmark, provider);
     await waitForOwnedCleanup(directory, benchmark);
     if (!release.sources.some(source => source.origin === 'measured' && source.benchmark === benchmark && source.provider === provider))
       addRun(release, prepared, directory, benchmark, provider, date, 'measured');

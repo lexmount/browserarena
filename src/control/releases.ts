@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
-import { validateRun, publicationConcurrency } from './sample-integrity.js';
+import { validateRun } from './sample-integrity.js';
 import { validDate } from './active-release.js';
 export { validDate, activeRelease, activeResultsDir } from './active-release.js';
 
@@ -37,7 +37,7 @@ export function referenceDates(root: string): Record<SuiteBenchmark, string> {
     const complete = dates.reverse().find(date => providers.every(({ provider, dates }) => {
       if (dates[0] > date) return true;
       if (!dates.includes(date)) return false;
-      try { validateRun(path.join(root, benchmark, provider, date), benchmark, publicationConcurrency(benchmark, provider)); return true; }
+      try { validateRun(path.join(root, benchmark, provider, date), benchmark, provider); return true; }
       catch { return false; }
     }));
     if (!complete) throw new Error(`No complete official reference for ${benchmark}`);
@@ -60,7 +60,7 @@ export function copyRun(source: string, destination: string, relative: string): 
 }
 export function addRun(release: Release, root: string, source: string, benchmark: SuiteBenchmark,
   provider: string, sourceDate: string, origin: ReleaseSource['origin']) {
-  validateRun(source, benchmark, publicationConcurrency(benchmark, provider));
+  validateRun(source, benchmark, provider);
   const relative = `${benchmark}/${provider}/${release.date}`;
   const files = copyRun(source, path.join(root, relative), relative);
   if (!files.some(file => file.path.endsWith('/results.jsonl'))) throw new Error(`Missing samples for ${benchmark}/${provider}`);
@@ -92,7 +92,7 @@ export function activateRelease(base: string, prepared: string, release: Release
   }
   for (const source of release.sources) if (SUITE_BENCHMARKS.includes(source.benchmark as SuiteBenchmark)) {
     const benchmark = source.benchmark as SuiteBenchmark;
-    validateRun(path.join(prepared, benchmark, source.provider, release.date), benchmark, publicationConcurrency(benchmark, source.provider));
+    validateRun(path.join(prepared, benchmark, source.provider, release.date), benchmark, source.provider);
   }
   const destination = path.join(base, 'releases', release.date);
   fs.mkdirSync(path.dirname(destination), { recursive: true });

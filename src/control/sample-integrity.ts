@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { resolveProvider } from '../providers/index.js';
 import { PROXY_COUNTRIES } from '../benchmarks/proxy-get/schema.js';
 import type { SuiteBenchmark } from './releases.js';
 
@@ -8,7 +9,7 @@ export function publicationConcurrency(benchmark: SuiteBenchmark, provider: stri
   // This is a publication plan, not a claim about the provider's product limit.
   return benchmark === 'hello-browser' && provider !== 'tinyfish' ? [1, 10] : [1];
 }
-export function validateRun(directory: string, benchmark: SuiteBenchmark, levels: readonly number[] = benchmark === 'hello-browser' ? [1, 10] : [1]) {
+export function validateRun(directory: string, benchmark: SuiteBenchmark, provider: string, levels: readonly number[] = publicationConcurrency(benchmark, provider)) {
   const read = (file: string): Record<string, unknown>[] => {
     const lines = fs.readFileSync(path.join(directory, file), 'utf8').trim().split('\n').filter(Boolean);
     if (!lines.length) throw new Error(`Missing samples: ${directory}/${file}`);
@@ -19,13 +20,15 @@ export function validateRun(directory: string, benchmark: SuiteBenchmark, levels
     });
   };
   if (benchmark === 'proxy-get') {
+    const supported = resolveProvider(provider).proxyCountries || [];
     const rows = read('results.jsonl');
     if (rows.some(row => !PROXY_COUNTRIES.includes(row.country as typeof PROXY_COUNTRIES[number]))) throw new Error('Unexpected proxy country');
     for (const country of PROXY_COUNTRIES) {
       const samples = rows.filter(row => row.country === country);
-      if (!(samples.length === 1 && samples[0].status === 'unsupported')
-        && !(samples.length === 50 && samples.every(row => row.status === 'success' || row.status === 'failed')))
-        throw new Error(`${directory}/${country} requires 50 measured samples or one unsupported marker`);
+      const valid = supported.includes(country)
+        ? samples.length === 50 && samples.every(row => row.status === 'success' || row.status === 'failed')
+        : samples.length === 1 && samples[0].status === 'unsupported';
+      if (!valid) throw new Error(`${directory}/${country} requires ${supported.includes(country) ? '50 measured samples' : 'one unsupported marker'}`);
     }
     if (rows.some(row => row.cleanup_error)) throw new Error(`${directory} has unreleased proxy sessions`);
   } else {

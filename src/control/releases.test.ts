@@ -4,13 +4,13 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { createHash } from 'node:crypto';
-import { activeResultsDir, activateRelease, prepareReference, referenceDates, SUITE_BENCHMARKS } from './releases.js';
+import { activeResultsDir, activateRelease, addRun, prepareReference, referenceDates, SUITE_BENCHMARKS } from './releases.js';
 
-function fixture() {
+function fixture(providers = ['tilion', 'lexmount-normal']) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'arena-release-'));
   const reference = path.join(root, 'reference'), prepared = path.join(root, 'prepared');
   const raw = (JSON.stringify({ created_at: '2030-02-01T12:00:00Z', success: true }) + '\n').repeat(100);
-  for (const benchmark of SUITE_BENCHMARKS) for (const provider of ['alpha', 'beta']) {
+  for (const benchmark of SUITE_BENCHMARKS) for (const provider of providers) {
     for (const level of benchmark === 'hello-browser' ? ['c1', 'c10'] : benchmark === 'proxy-get' ? [''] : ['c1']) {
       const directory = path.join(reference, benchmark, provider, '2030-02-01', level);
       fs.mkdirSync(directory, { recursive: true }); fs.writeFileSync(path.join(directory, 'results.jsonl'), benchmark === 'proxy-get'
@@ -22,7 +22,7 @@ function fixture() {
 }
 test('a comparison release uses the latest complete day, not an unfinished newer run', () => {
   const f = fixture(); try {
-    const directory = path.join(f.reference, 'browser-throughput/alpha/2030-02-02/c1');
+    const directory = path.join(f.reference, 'browser-throughput/tilion/2030-02-02/c1');
     fs.mkdirSync(directory, { recursive: true }); fs.writeFileSync(path.join(directory, 'results.jsonl'), f.raw);
     assert.equal(referenceDates(f.reference)['browser-throughput'], '2030-02-01');
   } finally { fs.rmSync(f.root, { recursive: true }); }
@@ -30,7 +30,7 @@ test('a comparison release uses the latest complete day, not an unfinished newer
 test('publication groups dates without changing measurements or exposing private logs', () => {
   const f = fixture(); try {
     const release = prepareReference(f.reference, f.prepared, '2030-02-03', 'a'.repeat(40), 'b'.repeat(40));
-    const sample = 'hello-browser/alpha/2030-02-03/c1/results.jsonl';
+    const sample = 'hello-browser/tilion/2030-02-03/c1/results.jsonl';
     assert.equal(fs.readFileSync(path.join(f.prepared, sample), 'utf8'), f.raw);
     assert.equal(fs.existsSync(path.join(f.prepared, sample.replace('results.jsonl', 'results.log'))), false);
     assert.equal(release.sources[0].source_date, '2030-02-01');
@@ -64,9 +64,9 @@ function corrupt(file: string, change: (typeof corruptions)[number]['change']) {
 }
 for (const item of corruptions) test(`official ${item.name} cannot be selected or activated even with matching artifact hashes`, () => {
   const f = fixture(); try {
-    const relative = `${item.benchmark}/alpha/2030-02-03/${item.file}`;
+    const relative = `${item.benchmark}/tilion/2030-02-03/${item.file}`;
     const release = prepareReference(f.reference, f.prepared, '2030-02-03', 'a'.repeat(40), 'b'.repeat(40));
-    corrupt(path.join(f.reference, item.benchmark, 'alpha/2030-02-01', item.file), item.change);
+    corrupt(path.join(f.reference, item.benchmark, 'tilion/2030-02-01', item.file), item.change);
     assert.throws(() => referenceDates(f.reference), /complete official reference/);
     corrupt(path.join(f.prepared, relative), item.change);
     for (const source of release.sources) {
@@ -78,3 +78,29 @@ for (const item of corruptions) test(`official ${item.name} cannot be selected o
     assert.equal(activeResultsDir(f.root), f.root);
   } finally { fs.rmSync(f.root, { recursive: true }); }
 });
+
+for (const provider of ['lexmount-light', 'lexmount-normal']) {
+  test(`${provider} cannot replace supported US measurements with an unsupported marker at any publication gate`, () => {
+    const f = fixture([provider]); try {
+      const release = prepareReference(f.reference, f.prepared, '2030-02-03', 'a'.repeat(40), 'b'.repeat(40));
+      const original = path.join(f.reference, 'proxy-get', provider, '2030-02-01');
+      const absent = ['US', 'FR', 'BR', 'IN', 'JP'].map(country => JSON.stringify({ country, status: 'unsupported' })).join('\n') + '\n';
+      fs.writeFileSync(path.join(original, 'results.jsonl'), absent);
+      assert.throws(() => referenceDates(f.reference), /complete official reference/);
+      assert.throws(() => addRun(release, path.join(f.root, 'ingestion'), original, 'proxy-get', provider, '2030-02-01', 'measured'), /50 measured samples/);
+      const relative = `proxy-get/${provider}/2030-02-03/results.jsonl`;
+      fs.writeFileSync(path.join(f.prepared, relative), absent);
+      release.sources.find(source => source.benchmark === 'proxy-get')!.files.find(file => file.path === relative)!.sha256 = createHash('sha256').update(absent).digest('hex');
+      release.complete = true;
+      assert.throws(() => activateRelease(f.root, f.prepared, release), /50 measured samples/);
+      assert.equal(activeResultsDir(f.root), f.root);
+    } finally { fs.rmSync(f.root, { recursive: true }); }
+  });
+  test(`${provider} publishes fifty US measurements and one marker per unsupported country`, () => {
+    const f = fixture([provider]); try {
+      const release = prepareReference(f.reference, f.prepared, '2030-02-03', 'a'.repeat(40), 'b'.repeat(40));
+      release.complete = true; activateRelease(f.root, f.prepared, release);
+      assert.equal(activeResultsDir(f.root), path.join(f.root, 'releases/2030-02-03'));
+    } finally { fs.rmSync(f.root, { recursive: true }); }
+  });
+}
