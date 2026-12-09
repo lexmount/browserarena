@@ -1,3 +1,4 @@
+import { PROXY_COUNTRIES_BY_PROVIDER } from "./proxy-capabilities.js";
 import { Lexmount } from "lexmount";
 import type { ProviderClient, ProviderName, ProviderSession, ProxyCountry, SessionOptions } from "../types.js";
 import { SessionCreationError } from "../types.js";
@@ -104,12 +105,12 @@ export class LexmountLightProvider extends LexmountProviderBase {
   readonly browserMode = "light";
   // Moli reaches the same official proxy pool; the default (and only
   // verified) egress is US, just like Chromium.
-  readonly proxyCountries = ["US"] as const;
+  readonly proxyCountries = PROXY_COUNTRIES_BY_PROVIDER.LEXMOUNT_LIGHT;
 }
 
 export class LexmountNormalProvider extends LexmountProviderBase {
   readonly name = "LEXMOUNT_NORMAL";
   readonly browserMode = "normal";
   // Verified by the official proxy's default egress, not by a country selector.
-  readonly proxyCountries = ["US"] as const;
+  readonly proxyCountries = PROXY_COUNTRIES_BY_PROVIDER.LEXMOUNT_NORMAL;
 }

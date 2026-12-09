@@ -22,7 +22,7 @@ export type CaptchaRow = {
   note?: string;
 };
 
-const OUTCOMES: Record<string, string> = { verified: "Accepted", token_delivered: "Token delivered", page_passed: "Passed", timeout: "Timed out", rejected: "Rejected", error: "Error", interrupted: "Interrupted" };
+const OUTCOMES: Record<string, string> = { verified: "Accepted", token_delivered: "Token delivered", page_passed: "Passed", timeout: "Timed out", no_answer: "No answer entered", rejected: "Rejected", error: "Error", interrupted: "Interrupted" };
 
 /** "browser-use" -> "BROWSER_USE", the ID used by the shared provider metadata. */
 export const captchaProviderKey = (id: string) => id.toUpperCase().replace(/-/g, "_");
@@ -34,7 +34,7 @@ const median = (values: number[]) => {
   return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
 };
 
-/** Columns come from each campaign's protocol: v3 campaigns show three types, v4 and v5 seven. */
+/** Columns come from each campaign's protocol: v3 campaigns show three types, later campaigns seven. */
 export function captchaColumns(campaign: PublicCampaign): CaptchaTypeColumn[] {
   return campaign.types;
 }
@@ -57,7 +57,7 @@ function providerInfo(provider: string) {
 // then by the median time of successful attempts. Providers with no attempts,
 // benchmarked providers missing from this run (with their note) and providers
 // without native solving follow, unranked.
-export function captchaLeaderboard(campaign: PublicCampaign, cells: CaptchaCell[], columns: CaptchaTypeColumn[], unsupported: Record<string, string>, notes: Record<string, string> = {}): CaptchaRow[] {
+export function captchaLeaderboard(campaign: Pick<PublicCampaign, 'providers' | 'attempts'>, cells: CaptchaCell[], columns: CaptchaTypeColumn[], unsupported: Record<string, string>, notes: Record<string, string> = {}): CaptchaRow[] {
   const rows: CaptchaRow[] = campaign.providers.map(provider => {
     const results = columns.map(column => {
       const cell = cells.find(item => item.provider === provider && item.type === column.id);

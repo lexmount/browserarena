@@ -1,15 +1,16 @@
 import type { ProviderClient, ProviderSession, RecordingResult, SessionOptions } from "../types.js";
-import { PROXY_COUNTRIES } from "../benchmarks/proxy-get/schema.js";
+import { PROXY_COUNTRIES_BY_PROVIDER } from "./proxy-capabilities.js";
 import { requireEnv } from "../utils/env.js";
 
 const API_BASE = "https://api.browser-use.com/api/v4";
 
 export class BrowserUseProvider implements ProviderClient {
   readonly name = "BROWSER_USE";
-  readonly proxyCountries = PROXY_COUNTRIES;
+  readonly proxyCountries = PROXY_COUNTRIES_BY_PROVIDER.BROWSER_USE;
 
   computeCost(seconds: number): number {
-    const perHour = 0.02;
+    // $0.06/hour, billed by the minute, 1-minute minimum (browser-use.com/pricing).
+    const perHour = 0.06;
     const billedSeconds = Math.max(60, Math.ceil(seconds / 60) * 60);
     return Math.round((billedSeconds / 3600) * perHour * 1e8) / 1e8;
   }

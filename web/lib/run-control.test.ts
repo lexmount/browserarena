@@ -36,3 +36,23 @@ test('authenticated cross-site starts and invalid rounds create no jobs; saved e
     const html = await response.text(); assert.ok(html.includes('&lt;script&gt;')); assert.ok(!html.includes('<script>alert'));
   } finally { keys.forEach((k, i) => { if (before[i] === undefined) delete process.env[k]; else process.env[k] = before[i]; }); await fs.rm(root, { recursive: true, force: true }); }
 });
+
+ test('full-run form rejects ambiguous requests and published dates before creating paid work', async () => {
+  const keys = ['BROWSERARENA_ADMIN_PASSWORD', 'BROWSERARENA_DATA_DIR', 'BROWSERARENA_RESULTS_DIR', 'BROWSERARENA_PUBLIC_URL', 'BROWSERARENA_REVISION', 'BROWSERARENA_REFERENCE_REVISION'] as const;
+  const before = keys.map(k => process.env[k]);
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'browserarena-form-'));
+  try {
+    Object.assign(process.env, { BROWSERARENA_ADMIN_PASSWORD: password, BROWSERARENA_DATA_DIR: root, BROWSERARENA_RESULTS_DIR: root, BROWSERARENA_PUBLIC_URL: origin, BROWSERARENA_REVISION: 'a'.repeat(40), BROWSERARENA_REFERENCE_REVISION: 'b'.repeat(40) });
+    const post = (body: string) => POST(new Request(origin + '/runs', { method: 'POST', headers: { authorization: auth, origin, 'content-type': 'application/x-www-form-urlencoded' }, body }));
+    for (const body of ['kind=other', 'kind=suite&releaseDate=2026-02-30', 'kind=suite&releaseDate=2026-12-10&releaseDate=2026-12-11', 'kind=suite&releaseDate=2026-12-10&rounds=1', 'kind=captcha&rounds=1&providers=other']) {
+      assert.equal((await post(body)).status, 409);
+    }
+    await fs.mkdir(path.join(root, 'releases', '2026-12-10'), { recursive: true });
+    const duplicate = await post('kind=suite&releaseDate=2026-12-10');
+    assert.equal(duplicate.status, 409); assert.match(await duplicate.text(), /已经发布/);
+    assert.deepEqual((await listJobs(root)).jobs, []);
+    const html = await (await GET(new Request(origin + '/runs', { headers: { authorization: auth } }))).text();
+    assert.match(html, /name="kind" value="suite"/); assert.match(html, /name="kind" value="captcha"/);
+    assert.match(html, /验证码复用已完成结果/);
+  } finally { keys.forEach((k, i) => { if (before[i] === undefined) delete process.env[k]; else process.env[k] = before[i]; }); await fs.rm(root, { recursive: true, force: true }); }
+});

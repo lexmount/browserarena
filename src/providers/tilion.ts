@@ -1,3 +1,4 @@
+import { PROXY_COUNTRIES_BY_PROVIDER } from "./proxy-capabilities.js";
 import type { ProviderClient, ProviderSession, SessionOptions } from "../types.js";
 import { SessionCreationError } from "../types.js";
 import { requireEnv } from "../utils/env.js";
@@ -10,14 +11,16 @@ export class TilionProvider implements ProviderClient {
   readonly name = "TILION";
   // The 2026-10-11 pilot tried all five regions. Only US exit routing passed;
   // completed FR/BR/IN checks returned US, and JP sessions failed to launch.
-  readonly proxyCountries = ["US"] as const;
+  readonly proxyCountries = PROXY_COUNTRIES_BY_PROVIDER.TILION;
   readonly proxyUnsupportedReason = "Tilion's residential US exit is verified; its region option did not verify residential exits in FR, BR, IN, or JP in the October 11 pilot";
   private base = (process.env.TILION_BASE_URL || "https://api.tilion.dev").replace(/\/+$/, "");
 
-  // List price, $0.03/hr per session.
+  // List price, $0.03/hr per session (tilion.com blog). Browser time is
+  // debited once a minute (docs.tilion.dev/account/billing).
   computeCost(seconds: number): number {
     const perHour = 0.03;
-    return Math.round((seconds / 3600) * perHour * 1e8) / 1e8;
+    const billedSeconds = Math.max(60, Math.ceil(seconds / 60) * 60);
+    return Math.round((billedSeconds / 3600) * perHour * 1e8) / 1e8;
   }
 
   private headers() {

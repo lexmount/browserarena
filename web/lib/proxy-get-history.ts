@@ -1,4 +1,4 @@
-import { loadProxyGetEntries, loadProxyRunMeta, proxyGetWorkloadKey, summarizeProxyGet, type ProxyGetRecord, type ProxyGetStats } from "./proxy-get";
+import { loadProxyGetEntries, loadProxyRunMeta, proxyGetWorkloadKey, proxyResultDate, summarizeProxyGet, type ProxyGetRecord, type ProxyGetStats } from "./proxy-get";
 
 export type ProxyHistoryProvider = Pick<ProxyGetStats,
   "provider" | "displayName" | "attempts" | "successes" | "medianGetMs" | "medianFirstByteMs" | "costPerSuccessUsd"> & { workloadKey: string };
@@ -22,7 +22,7 @@ export function summarizeProxyGetHistory(entries: ProxyGetRecord[], country: str
   const byDate = new Map<string, ProxyGetRecord[]>();
   const latestRecord = (records: ProxyGetRecord[]) => records.reduce((a, b) => a.created_at > b.created_at ? a : b);
   for (const records of suites.values()) {
-    const date = latestRecord(records).created_at.slice(0, 10);
+    const date = proxyResultDate(latestRecord(records));
     byDate.set(date, [...(byDate.get(date) ?? []), ...records]);
   }
   const dates = [...byDate.keys()].sort();

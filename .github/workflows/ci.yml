@@ -23,7 +23,9 @@ jobs:
       # The v0 extraction test drives a real browser.
       - run: npx playwright-core install --with-deps chromium
       - run: npm run build
-      - run: npm test
+      # Real browser fixtures should not compete on the small CI runner.
+      - run: npm test -- --test-concurrency=1
+        timeout-minutes: 5
       - run: npm audit --package-lock-only
 
   web:

@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { captureApiRequest } from "@/lib/posthog-server";
 
 const VALID_PERCENTILES = ["median", "p90", "p95", "p99"];
@@ -22,6 +22,5 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const url = new URL(`/api/leaderboard/${raw}`, request.url);
-  return NextResponse.redirect(url, 307);
+  return new Response(null, { status: 307, headers: { Location: `/api/leaderboard/${raw}` } });
 }

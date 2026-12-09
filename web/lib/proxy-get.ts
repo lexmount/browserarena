@@ -4,9 +4,17 @@ import type { ProxyGetRecord } from "../../src/benchmarks/proxy-get/schema";
 import { HIDDEN_PROVIDER_IDS, PROVIDERS_BY_ID } from "./providers";
 import { proxyAttemptCost, proxyCostExplanation } from "./proxy-get-cost";
 import type { VmMeta } from "./data-shared";
+import { getResultsDir } from './data';
+import { comparisonRelease } from './comparison-release';
 
 export { PROXY_COUNTRIES, COUNTRY_NAMES } from "../../src/benchmarks/proxy-get/schema";
 export type { ProxyGetRecord } from "../../src/benchmarks/proxy-get/schema";
+const publicationDates = new WeakMap<ProxyGetRecord, string>();
+export function markProxyPublication(records: ProxyGetRecord[], date: string) {
+  for (const record of records) publicationDates.set(record, date);
+  return records;
+}
+export const proxyResultDate = (record: ProxyGetRecord) => publicationDates.get(record) || record.created_at.slice(0, 10);
 
 export interface ProxyGetStats {
   provider: string;
@@ -77,7 +85,7 @@ export function summarizeProxyGet(entries: ProxyGetRecord[], country: string) {
       ? measured.reduce((sum, e) => sum + proxyAttemptCost(e).cost_usd!, 0) : null;
     const info = PROVIDERS_BY_ID[provider];
     return [{ provider, displayName: info?.displayName ?? provider.replace(/_/g, " "), url: info?.url ?? "https://www.kernel.sh",
-      country, runDate: last.created_at.slice(0, 10), browserRegion: countryLast.browser_region,
+      country, runDate: proxyResultDate(last), browserRegion: countryLast.browser_region,
       status: measured.length ? "measured" : "unsupported", attempts: measured.length, successes: succeeded.length,
       medianGetMs: median(times), medianFirstByteMs: median(succeeded.flatMap(e => e.first_byte_ms === null ? [] : [e.first_byte_ms])),
       minGetMs: times.length ? Math.min(...times) : null, maxGetMs: times.length ? Math.max(...times) : null,
@@ -123,7 +131,7 @@ export async function loadProxyGetEntries(allDates = false): Promise<ProxyGetRec
 }
 
 async function loadProxyGetEntriesUncached(allDates = false): Promise<ProxyGetRecord[]> {
-  const base = path.resolve(process.env.RESULTS_DIR || path.join(process.cwd(), "..", "results"), "proxy-get");
+  const base = path.resolve(getResultsDir(), "proxy-get");
   let entries: ProxyGetRecord[] = [];
   // Vercel's build-time files are immutable: published daily data comes from GitHub.
   if (fs.existsSync(base) && (!process.env.VERCEL || process.env.RESULTS_DIR)) {
@@ -132,7 +140,11 @@ async function loadProxyGetEntriesUncached(allDates = false): Promise<ProxyGetRe
       const dates = fs.readdirSync(dir, { withFileTypes: true }).filter(d => d.isDirectory() && /^\d{4}-\d{2}-\d{2}$/.test(d.name)).map(d => d.name).sort();
       for (const date of allDates ? dates : dates.slice(-1)) {
         const file = path.join(dir, date, "results.jsonl");
-        if (fs.existsSync(file)) entries.push(...parseProxyGetJsonl(fs.readFileSync(file, "utf-8")));
+        if (fs.existsSync(file)) {
+          const rows = parseProxyGetJsonl(fs.readFileSync(file, "utf-8"));
+          const release = comparisonRelease();
+          entries.push(...(release ? markProxyPublication(rows, release.date) : rows));
+        }
       }
     }
   } else {
@@ -183,7 +195,7 @@ async function loadProxyGetEntriesUncached(allDates = false): Promise<ProxyGetRe
 export async function loadProxyRunMeta(provider: string, runDate: string): Promise<VmMeta | undefined> {
   if (!/^[A-Z0-9_]+$/.test(provider) || !/^\d{4}-\d{2}-\d{2}$/.test(runDate)) return undefined;
   const dir = provider.toLowerCase().replace(/_/g, "-");
-  const base = path.resolve(process.env.RESULTS_DIR || path.join(process.cwd(), "..", "results"), "proxy-get");
+  const base = path.resolve(getResultsDir(), "proxy-get");
   if (fs.existsSync(base) && (!process.env.VERCEL || process.env.RESULTS_DIR)) {
     const file = path.join(base, dir, runDate, "_meta.json");
     if (!fs.existsSync(file)) return undefined;

@@ -34,12 +34,11 @@ Configure these runtime values through Rainbond:
 
 The website listens on port 3000 by default; `PORT` can override it. The Hong Kong
 manifest uses the platform gateway on port 8080. Expose that port through HTTPS. Open `/runs` and sign in as `admin` with the
-configured password. This page starts CAPTCHA campaigns for Lexmount Light and
-Normal, shows task progress, and links to `/captcha`. It offers one-round smoke
-runs and five-round comparison runs. Both use concurrency 2 and the original
-navigation, solving, cooldown and acceptance rules. hCaptcha is excluded while
-its pinned fixture is broken, and the export records the resulting partial
-campaign. No automatic schedule is installed.
+configured password. This page starts full comparison runs or separate CAPTCHA
+campaigns for Lexmount Light and Normal and shows task progress. Separate CAPTCHA
+runs use the current protocol, concurrency 2, and the upstream navigation, solving,
+cooldown and acceptance rules. Older campaigns retain their original protocol and
+excluded types. No automatic schedule is installed.
 
 Campaigns run in a separate child process. Reloading the page does not restart
 them. Concurrent starts are rejected. Completed exports are written atomically;
@@ -58,3 +57,48 @@ The Rainbond entrypoint and task controls are deployment support. Future
 upstream contributions can keep the Lexmount providers and their protocol tests
 separate from these files. Running a campaign does not commit, push or publish
 anything to the upstream repository.
+
+## Manual comparison releases
+
+The complete-run form at `/runs` measures Lexmount Light and Normal using the
+upstream lifecycle, browser-throughput and proxy protocols. Each mode gets 100
+measured lifecycle sessions at c1 and c10, 100 throughput sessions at c1, and
+50 proxy sessions per supported country. Unsupported proxy countries remain
+explicit. Warm-ups are retained in raw data and excluded from scores. Set
+`BROWSERARENA_REFERENCE_REVISION` to the full upstream commit shipped with the
+reference data. `BROWSERARENA_RELEASE_DATE` optionally preselects the version
+date in the form. Set `BROWSERARENA_RUNNER_LABEL` to the runner's public location
+label; the manifest also records Node and available container CPU/memory limits.
+
+Competitors come from the latest complete upstream day for each benchmark.
+The reference revision is fixed when a run starts; later upstream publications
+belong to a subsequent release. The throughput run uses that reference day's
+page rotation. Completed CAPTCHA
+results are reused with an upstream campaign of the same protocol; the
+comparison includes only types measured by every method. Upstream weekly Bot
+Detection aggregates are included unchanged because this repository does not
+provide their runner.
+
+A release date is a publication cohort, not a replacement measurement time.
+Original JSONL records and timestamps are copied unchanged. `/release` shows
+source dates, actual run times, source commits and artifact hashes. The public
+manifest is available at `/api/release`.
+
+Results are prepared on persistent storage under `.pending/`. The active
+release pointer changes atomically only after every stage completes, samples
+are counted, artifact hashes are checked, and no benchmark-owned sessions remain active.
+A crash or incomplete paid run keeps the task lock for reconciliation. Existing
+release dates cannot be overwritten. The website reads the active release,
+and exact CAPTCHA campaign links still reach manually completed campaigns.
+
+Session reconciliation uses only the IDs created by this task. Other activity
+in the same project is neither treated as a leak nor deleted. After checking a
+paused job, an operator can explicitly run its worker with `--resume` using the
+same benchmark and reference revisions. Complete stages are verified and reused;
+partial stages are held for review instead of automatically repeating paid work.
+
+Use a stable HTTPS hostname, with DNS, the outer gateway and Rainbond's HTTP
+rule all pointing to the same application. Set `BROWSERARENA_PUBLIC_URL` to
+that origin so administrator form submissions pass the origin check. Preserve
+both persistent volumes during upgrades, and do not replace the container
+while a paid worker is running.

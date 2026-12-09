@@ -3,8 +3,7 @@
 Run a fixed campaign of fresh sessions against seven CAPTCHA types: Cloudflare
 Turnstile, reCAPTCHA v2, hCaptcha, reCAPTCHA v3, GeeTest v3, a text (image to
 text) CAPTCHA and PerimeterX. The supported presets are Kernel, Browserbase, Browser Use, Steel,
-Notte, Hyperbrowser, Anchor Browser, Browserless, Tilion, and both Lexmount variants
-(`lexmount-light` and `lexmount-normal`). Providers without
+Notte, Hyperbrowser, Anchor Browser, Browserless and Tilion. Providers without
 native CAPTCHA solving are listed on the page with the reason and never run (see
 [Providers without a solver](#providers-without-a-solver)). Campaigns can be run by hand, and the US West runner publishes one
 every day (see [Daily run](#daily-run)). It does not use the lifecycle publisher.
@@ -16,20 +15,18 @@ same data.
 Install dependencies with `npm ci`. Set the existing provider variables in `.env`:
 `KERNEL_API_KEY`, `BROWSERBASE_API_KEY` and `BROWSERBASE_PROJECT_ID`,
 `BROWSER_USE_API_KEY`, `STEEL_API_KEY`, `NOTTE_API_KEY`, `HYPERBROWSER_API_KEY`,
-`ANCHORBROWSER_API_KEY`, `BROWSERLESS_API_KEY`, `TILION_API_KEY` (plus
-`TILION_BASE_URL` when the lifecycle benchmark uses one), and
-`LEXMOUNT_API_KEY` with `LEXMOUNT_PROJECT_ID` (plus `LEXMOUNT_BASE_URL` when
-the deployment is not the default). Only keys for selected providers are
-required. Keep credentials out of results and logs.
+`ANCHORBROWSER_API_KEY`, `BROWSERLESS_API_KEY`, `STRING_API_KEY`, and `TILION_API_KEY` (plus
+`TILION_BASE_URL` when the lifecycle benchmark uses one). Only keys for selected
+providers are required. Keep credentials out of results and logs.
 
 ```bash
 # Check fixture contracts and required credential presence; no paid sessions.
 npm run bench -- --benchmark=captcha --preflight
 
-# One attempt per type/provider: 77 fresh sessions.
+# One attempt per type/provider: 63 fresh sessions.
 npm run bench -- --benchmark=captcha --runs=1 --out=.captcha-runs/first-campaign
 
-# Default: 5 attempts per type/provider, 385 fresh sessions in total.
+# Default: 5 attempts per type/provider, 315 fresh sessions in total.
 npm run bench -- --benchmark=captcha --out=.captcha-runs/repeated-campaign
 
 # Select providers explicitly. Missing credentials fail before creating sessions.
@@ -39,10 +36,6 @@ npm run bench -- --benchmark=captcha --provider=kernel,notte --runs=5 --concurre
 `--runs` is attempts **per provider per CAPTCHA type**, from 1 to 20.
 `--concurrency` is the global session cap, from 1 to 3; each provider remains
 limited to one active session including its five-second cleanup cooldown.
-`--exclude-type=hcaptcha,text` leaves those types unrun when a fixture is
-unavailable. The runner checks and executes the remaining types, preserves the
-full protocol plan, and exports the campaign as partial. Excluded types create
-no sessions and do not count as failed attempts.
 Provider and fixture order rotate between rounds. Use the same runner for the
 whole campaign and avoid overlapping other benchmarks or account workloads.
 The preflight checks public fixtures and credential presence, not account access
@@ -68,8 +61,10 @@ process. When a release fails, the runner asks the provider whether the session
 ended (Anchor; `GET /v1/sessions/{id}`), retries the release once after 5 s and
 asks again; the session counts as released only on a successful release or a
 provider answer that it ended, recorded as `cleanup.recovered` in the private
-evidence. Unknown session ownership or a release that stays failed, or a failed
-disconnect, halts new work;
+evidence. Unknown session ownership or a release that stays failed halts new
+work, and so does a failed disconnect from Browserless, whose disconnect is the
+release. A failed disconnect from a session the provider released is recorded as
+a cleanup error and the campaign continues;
 inspect and reconcile the owned sessions before a new campaign. A session create
 the provider refuses with an HTTP 4xx (other than 408), such as a quota, credit
 or auth error, created nothing: it counts as an error for that attempt and the
@@ -77,7 +72,7 @@ campaign continues. Nothing resumes
 or retries automatically. A completed campaign may contain rejected tokens,
 timeouts and setup errors; a zero exit code does not mean every challenge passed.
 
-## Protocol v5
+## Protocol v7
 
 Each session uses a 1920 × 1080 viewport, a 30-second navigation limit and a
 180-second solve window after navigation. Timing starts at navigation and ends
@@ -89,7 +84,7 @@ benchmark retries are disabled.
 
 | Provider | Native preset |
 | --- | --- |
-| Kernel | Headless stealth, default stealth ISP proxy |
+| Kernel | Headful stealth, default stealth ISP proxy |
 | Browserbase | Native solving, managed proxy, US East browser |
 | Browser Use | Default solving, US proxy, v4 browser API |
 | Steel | Native solving, managed proxy |
@@ -97,9 +92,8 @@ benchmark retries are disabled.
 | Hyperbrowser | [Native solving](https://www.hyperbrowser.ai/docs/sessions/captcha-solving), US proxy, US East browser, ad blocking off |
 | Anchor Browser | [Native solving](https://docs.anchorbrowser.io/advanced/captcha-solving), Anchor US proxy (the solver requires one), ad and popup blocking off |
 | Browserless | [Native solving](https://docs.browserless.io/baas/bot-detection/captchas) on the stealth route, residential US proxy, SFO fleet |
+| String | Native solving (`solveCaptcha=true`), default residential proxy with a US exit |
 | Tilion | [Automatic challenge recovery](https://docs.tilion.dev/sessions/sessions) for CDP clients (`cdp_observe`, its default), residential US exit |
-| Lexmount(light) | [Automatic CAPTCHA processing](https://browser.lexmount.com/docs/nodejs-sdk/capabilities#automatic-captcha-processing) on Moli (`browserMode: "light"`, `enable_captcha: true`), LightMount layout/resource on, default egress (no country-targeted proxy) |
-| Lexmount(normal) | [Automatic CAPTCHA processing](https://browser.lexmount.com/docs/nodejs-sdk/capabilities#automatic-captcha-processing) on Chromium (`browserMode: "normal"`, `enable_captcha: true`), default egress (no country-targeted proxy) |
 
 Browserless has no session API: connecting starts the browser and disconnecting
 ends it, so its session ID is local to the run. Tilion is never asked to solve
@@ -141,7 +135,7 @@ recorded as another:
 | --- | --- | --- | --- |
 | Cloudflare Turnstile | [ZeroCaptcha managed widget](https://zerocaptcha.io/captcha-test/cloudflare-turnstile-managed) | Server acceptance | Same-origin verifier returns HTTP 200, `success=true`, `testSecret=false`, hostname `zerocaptcha.io` and widget `managed`. No ZeroCaptcha solver is used. |
 | reCAPTCHA v2 | [Google's demo](https://www.google.com/recaptcha/api2/demo) | Server acceptance | A POST response at the exact demo URL and Google's "Verification Success" page. |
-| hCaptcha | [democaptcha.com demo form](https://democaptcha.com/demo-form-eng/hcaptcha.html) | Server acceptance | The form is posted to the exact demo URL and the siteverify response it prints (a PHP `var_dump`) reports `success` `bool(true)` and hostname `democaptcha.com`. |
+| hCaptcha | [Anti-Captcha's callback demo](https://anti-captcha.com/demo/?page=hcaptcha_callback) | Server acceptance | The widget's callback posts to the demo's verifier. A pass requires HTTP 200 on that exact POST and the page's success redirect. If the solver fills the widget without starting the callback POST, the harness can submit the token after three seconds and requires the verifier to return `result: "ok"`. |
 | reCAPTCHA v3 | [2Captcha demo](https://2captcha.com/demo/recaptcha-v3) | Server acceptance | The page's own Check runs `grecaptcha.execute` and its verifier returns Google's siteverify result: HTTP 200, `success=true`, hostname `2captcha.com`, action `demo_action` and **score ≥ 0.5**. |
 | GeeTest v3 | [2Captcha demo](https://2captcha.com/demo/geetest) | Server acceptance | The solver fills the three hidden `geetest_*` inputs; the same-origin verifier returns HTTP 200 and `success=true`, and the page's init call reported online mode (`success: 1`) with the pinned `gt`. |
 | Text CAPTCHA | [2Captcha normal CAPTCHA](https://2captcha.com/demo/normal) | Page check | The solver types the answer; once it has stopped changing for one probe the form is submitted and the page shows "Captcha is passed successfully!". |
@@ -151,13 +145,12 @@ Type-specific notes:
 
 - **Forms** are submitted with `requestSubmit()`, so pointer overlays cannot block
   verification. The harness only submits; it never fills an answer.
-- **hCaptcha:** the page is run by Anti-Captcha, which advertises its solver
-  plugin there; the widget, its sitekey and siteverify are hCaptcha's own. Both
-  the exact URL and the hostname are required, and preflight checks that the
-  published test token is rejected with `not-using-dummy-secret`, so the page
-  uses a real secret. The page echoes the submitted token above the verdict:
-  the probe parses the verdict outside the page and keeps the text out of the
-  evidence, and screenshots mask it.
+- **hCaptcha** uses a demo hosted by solver vendor Anti-Captcha. Preflight
+  checks the widget sitekey, verifier path, and the script's success condition.
+  The verifier rejects hCaptcha's public test token with
+  `not-using-dummy-secret`, confirming it uses a real secret. Once the page
+  starts a verifier POST, the harness waits for it to finish. Only token
+  lengths and verification results are recorded.
 - **reCAPTCHA v3** has no challenge: the score reflects how Google rates the
   browser, and a solver can only change it by its own means. The demo accepts any
   score; 0.5 is Google's documented default threshold. The score of each attempt
@@ -172,7 +165,16 @@ Type-specific notes:
   score. The page checks its React state, so an answer written into the field
   without input events is rejected, and the page then clears the field. The
   private evidence keeps the submitted answer (`submitted_answer`) to tell the
-  two apart.
+  two apart. A wrong answer the page refuses is `rejected`. An attempt whose
+  image loaded but whose answer field stayed empty for the whole solve window
+  is `no_answer` ("No answer entered", a grey ring with a bar), not a timeout: the solver
+  never entered anything. A field that held anything, even briefly, or an
+  answer that never stopped changing, is still a `timeout`, as is an image that
+  never loaded. The private evidence records `image_seen`, `answer_seen` and
+  `answer_changes` (how often the field's value changed before submission),
+  never the intermediate answers. `no_answer` counts as a failure, like a
+  timeout, and only this type can record it. Campaigns before this status
+  existed recorded these attempts as timeouts.
 - **PerimeterX:** Walmart challenges some visits and not others. A visit that is
   never challenged also passes, as with Turnstile's automatic clearance, and
   the private evidence records `challenge_seen` when a challenge appeared. The
@@ -190,6 +192,25 @@ Fixture drift fails the run; test widgets cannot count as accepted tokens. Chall
 difficulty varies per visit and automatic clearance can count as success. This
 is neither a visual-puzzle accuracy benchmark nor a test of Cloudflare's full
 interstitial.
+
+### Protocol v6
+
+v6 used the same fixtures as v4, including the official hCaptcha demo.
+Steel, Anchor Browser, Browser Use and Notte each verified one trial there
+on 2026-11-20. In the Notte trial, 2Captcha supplied the accepted token
+as a fallback. v7 changes the hCaptcha fixture to a page that Anti-Captcha
+can solve and keeps the same other six fixtures.
+
+### Protocol v5
+
+Campaigns from 2026-11-06 to 2026-11-12 used protocol v5: the same seven types,
+with hCaptcha on the [democaptcha.com demo form](https://democaptcha.com/demo-form-eng/hcaptcha.html).
+Success was the form posted to the exact demo URL and the siteverify response it
+printed (a PHP `var_dump`) reporting `success` `bool(true)` and hostname
+`democaptcha.com`. By 2026-11-19 that page served its widget with an unfilled
+template (`data-sitekey="{{ hcaptcha_sitekey }}"`), so no solver could pass it and
+preflight refused every run. democaptcha.com is also run by Anti-Captcha.
+The validator still accepts v5.
 
 ### Protocol v4
 
@@ -221,7 +242,7 @@ so v3 can no longer run and later protocols use no NopeCHA page.
 ## Daily run
 
 `scripts/run-captcha-and-publish.sh` runs one campaign from the US West runner,
-exports it as `results/captcha/<date>-west-v5.json` and pushes that file to
+exports it as `results/captcha/<date>-west-v7.json` and pushes that file to
 `main` as `browserarena-bot (us-west)`. It resets the checkout to `origin/main`,
 reuses the runner's `.env`, and takes the checkout lock and the comparison lock
 first, so it queues behind the other jobs on the box instead of overlapping them.
@@ -243,12 +264,11 @@ ID=$(aws ec2 describe-instances --region us-west-1 \
 aws ec2-instance-connect ssh --region us-west-1 --instance-id "$ID" --os-user ubuntu --connection-type eice
 ```
 
-The default is 5 attempts per provider per CAPTCHA type: 210 paid sessions for
-the six daily providers. `DAILY_EXCLUDED` in `protocol.mjs` leaves out Tilion
-(no `TILION_API_KEY` on the runner), Hyperbrowser (out of credits),
-Browserless (free-plan usage cap) and both Lexmount variants (no key on the
-runner yet) until their accounts can serve a daily campaign; a missing key fails
-preflight and holds every later run for review. A
+The default is 5 attempts per provider per CAPTCHA type: 245 paid sessions for
+the seven daily providers. `DAILY_EXCLUDED` in `protocol.mjs` leaves out Tilion
+(no `TILION_API_KEY` on the runner), Hyperbrowser (out of credits) and
+Browserless (free-plan usage cap) until their accounts can serve a daily
+campaign; a missing key fails preflight. A
 35-session protocol v4 campaign (five providers, one round) took 22 minutes on
 2026-11-06, so expect roughly 3 to 4 hours on a normal day. `--runs N` changes it, `--dry-run` stops before the commit (and, if an earlier
 push failed, reports the waiting result without pushing it), and
@@ -269,11 +289,18 @@ and refuses tracked changes. Guards:
   is loaded only into the campaign's environment, so it cannot change the
   publisher's settings either.
 - Only a complete campaign is published, and only its result file is committed.
+- Preflight runs first, on its own, and creates no sessions. If it fails (a
+  missing key, or a demo page whose sitekey or markup changed) the run exits
+  without publishing or holding anything, and the next day tries again. Its
+  output stays in `.captcha-runs/preflight-*`.
 - `.captcha-runs/needs-review` is written before the campaign starts and removed
   only once it exits cleanly. A campaign that fails, halts or is incomplete, or a
   publisher that is killed mid-run, leaves it behind. Later runs refuse to start
   until someone has reconciled the provider sessions it names and removed it. The
-  evidence stays in `.captcha-runs/daily-*`.
+  evidence stays in `.captcha-runs/daily-*`. Nothing is committed while the
+  marker blocks the run, so the 12:00 UTC staleness check in
+  [regression alerting](regression-detection.md) posts to Slack every day the
+  newest campaign is more than 36 hours old.
 - The campaign's time limit defaults to its worst case: every attempt using its
   full create, connect, navigation, solve and cleanup limits, including a failed
   release's recovery (425 seconds), three at a time, plus 15 minutes. That is
@@ -286,7 +313,7 @@ and refuses tracked changes. Guards:
 ## Export results for review
 
 ```bash
-npm run captcha:export -- .captcha-runs/repeated-campaign 2026-11-07-west-v5
+npm run captcha:export -- .captcha-runs/repeated-campaign 2026-11-20-west-v7
 ```
 
 This writes one new `results/captcha/<id>.json` locally. It never pushes or
@@ -307,7 +334,8 @@ silently become successes. Preserve private evidence to investigate errors.
 The page shows one column per type of the campaign's protocol, labelled with its
 success signal, and successes/attempted on that signal, with one dot per round
 and the median time of successful attempts. Hovering, focusing or tapping a dot names its
-round and outcome. Errors remain in the denominator and unrun attempts appear
+round and outcome. The legend shows "No answer entered" only for runs that
+recorded it. Errors remain in the denominator and unrun attempts appear
 separately. Five successes out of five still has a 95% lower bound near 57%;
 small campaigns are exploratory, not reliable speed rankings. Campaigns
 are never pooled across protocols or dates. Synthetic layout fixtures are not

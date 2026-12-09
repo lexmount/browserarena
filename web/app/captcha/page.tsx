@@ -8,7 +8,8 @@ import { BenchmarkSectionHeader } from "@/components/benchmarks/section-header";
 import { RunDatePicker } from "@/components/benchmarks/run-date-picker";
 import { CaptchaLeaderboard, CaptchaRuns } from "@/components/benchmarks/captcha-leaderboard";
 import styles from "@/components/benchmarks/benchmark.module.css";
-import { CAPTCHA_UNSUPPORTED_PROVIDERS, captchaProviderNotes, loadCaptchaCampaigns } from "@/lib/captcha-data";
+import { CAPTCHA_UNSUPPORTED_PROVIDERS, captchaProviderNotes, loadCaptchaCampaigns, loadCaptchaCampaignById, compareCaptchaCampaigns } from "@/lib/captcha-data";
+import { comparisonRelease } from '@/lib/comparison-release';
 import { captchaColumns, captchaLeaderboard } from "@/lib/captcha-leaderboard";
 import { BENCHMARK_CACHE_LIFE } from "@/lib/benchmark-cache";
 import { numberToWord } from "@/lib/providers";
@@ -36,7 +37,12 @@ async function CampaignView({ selected }: { selected: string }) {
   "use cache";
   cacheLife(BENCHMARK_CACHE_LIFE);
   const campaigns = await loadCaptchaCampaigns();
-  const campaign = selected ? campaigns.find(item => item.id === selected) : campaigns[0];
+  const release = comparisonRelease();
+  const comparison = (!selected || selected === 'comparison') && release?.captcha_campaigns
+    ? compareCaptchaCampaigns(campaigns, release.captcha_campaigns) : null;
+  if (selected === 'comparison' && !comparison) notFound();
+  const campaign = selected && selected !== 'comparison' ? campaigns.find(item => item.id === selected) || await loadCaptchaCampaignById(selected) : campaigns[0];
+  if (campaign && !campaigns.some(item => item.id === campaign.id)) campaigns.push(campaign);
   if (selected && !campaign) notFound();
   if (!campaign) return <BenchmarkShell benchmark="captcha">
     <div className={styles.tableStage}>
@@ -49,9 +55,9 @@ async function CampaignView({ selected }: { selected: string }) {
     </div>
   </BenchmarkShell>;
 
-  const cells = campaignCells(campaign);
-  const columns = captchaColumns(campaign);
-  const rows = captchaLeaderboard(campaign, cells, columns, CAPTCHA_UNSUPPORTED_PROVIDERS, captchaProviderNotes(campaign, campaigns));
+  const cells = comparison?.cells || campaignCells(campaign);
+  const columns = comparison?.columns || captchaColumns(campaign);
+  const rows = captchaLeaderboard(comparison || campaign, cells, columns, CAPTCHA_UNSUPPORTED_PROVIDERS, captchaProviderNotes(comparison || campaign, campaigns));
   const latest = campaign.id === campaigns[0].id;
   const runLabel = (item: (typeof campaigns)[number]) => {
     const sameDay = campaigns.filter(other => shortDate(other.started_at) === shortDate(item.started_at)).length > 1;
@@ -61,25 +67,26 @@ async function CampaignView({ selected }: { selected: string }) {
     id: item.id, label: runLabel(item), rounds: item.rounds, providers: item.providers.length,
     attempts: item.attempts.length, planned: campaignCells(item).reduce((sum, cell) => sum + cell.planned, 0),
     status: item.halted ? "Halted" : item.interrupted ? "Interrupted" : item.complete ? "Complete" : "Partial",
-    href: item.id === campaigns[0].id ? "/captcha" : `/captcha?campaign=${encodeURIComponent(item.id)}`,
+    href: !release && item.id === campaigns[0].id ? "/captcha" : `/captcha?campaign=${encodeURIComponent(item.id)}`,
   }));
   // Columns whose success is not a server verdict, named with their own signal.
   const unverified = columns.filter(column => column.signal !== "server_acceptance").map(column => `${column.label} (${column.signal_label.toLowerCase()})`);
   return <BenchmarkShell benchmark="captcha">
-    {(!campaign.complete || campaign.halted || campaign.interrupted) && <p className="mb-4 text-sm text-muted-foreground" role="status">
+    {comparison && <p className="mb-4 text-sm text-muted-foreground" role="status">Protocol v{comparison.protocol_version} comparison · {columns.length} types measured by every method. No CAPTCHA tests were rerun. Types missing from a reused source, including hCaptcha, are excluded from every method's comparison score. Original campaigns remain available below.</p>}
+    {!comparison && (!campaign.complete || campaign.halted || campaign.interrupted) && <p className="mb-4 text-sm text-muted-foreground" role="status">
       {campaign.halted ? "Campaign halted. " : campaign.interrupted ? "Campaign interrupted. " : "Partial campaign. "}
       Unrun attempts stay visible; cleanup failures are reported separately from challenge outcomes.
     </p>}
     <CaptchaLeaderboard columns={columns} rows={rows}
-      caption={`CAPTCHA results for the campaign started ${formatDate(campaign.started_at)}. Ranked by overall success rate, then median time of successful attempts.`}
-      dateControl={<RunDatePicker dates={[]} selectedDate={campaign.id} runs={runs.map(run => ({ value: run.id, label: run.label }))} param="campaign" benchmark="captcha-handling" pathname="/captcha" />}
-      summary={<p>{latest ? "Latest run" : "Run on"} <strong className="font-semibold text-foreground">{formatDate(campaign.started_at)}</strong> · {campaign.rounds} fresh sessions per provider and CAPTCHA · {SOLVE_WINDOW_SECONDS} seconds to solve each</p>} />
+      caption={comparison ? `CAPTCHA comparison release ${release!.date}; original measurements retain their source dates.` : `CAPTCHA results for the campaign started ${formatDate(campaign.started_at)}. Ranked by overall success rate, then median time of successful attempts.`}
+      dateControl={<RunDatePicker dates={[]} selectedDate={comparison ? 'comparison' : campaign.id} runs={[...(release ? [{ value: 'comparison', label: `Comparison · ${release.date}` }] : []), ...runs.map(run => ({ value: run.id, label: run.label }))]} param="campaign" benchmark="captcha-handling" pathname="/captcha" />}
+      summary={comparison ? <p>Comparison release <strong>{release!.date}</strong> · protocol v{comparison.protocol_version} · {columns.length} common types · <a className="underline" href="/release">Original measurement dates</a></p> : <p>{latest ? "Latest run" : "Run on"} <strong className="font-semibold text-foreground">{formatDate(campaign.started_at)}</strong> · {campaign.rounds} fresh sessions per provider and CAPTCHA · {SOLVE_WINDOW_SECONDS} seconds to solve each</p>} />
     <section aria-label="Runs">
       <BenchmarkSectionHeader chart title="Runs" description="Published campaigns, newest first." controls={<div className="flex flex-wrap items-center gap-3">
-        <a data-control href={`/api/captcha?campaign=${encodeURIComponent(campaign.id)}`} className={linkClass}>Export results</a>
+        <a data-control href={comparison ? '/api/captcha' : `/api/captcha?campaign=${encodeURIComponent(campaign.id)}`} className={linkClass}>Export results</a>
         <a data-control href={METHODOLOGY} className={linkClass}>Methodology</a>
       </div>} />
-      <CaptchaRuns runs={runs} selected={campaign.id} />
+      <CaptchaRuns runs={runs} selected={comparison ? '' : campaign.id} />
     </section>
     <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
       Can a fresh browser session get through the challenge? Compare native provider handling across {numberToWord(columns.length)} public fixtures.
