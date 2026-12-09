@@ -1,3 +1,4 @@
+import { PROXY_COUNTRIES_BY_PROVIDER } from "./proxy-capabilities.js";
 import type { ProviderClient, ProviderSession, SessionOptions } from "../types.js";
 import { SessionCreationError } from "../types.js";
 import { requireEnv } from "../utils/env.js";
@@ -10,7 +11,7 @@ export class TilionProvider implements ProviderClient {
   readonly name = "TILION";
   // The 2026-10-11 pilot tried all five regions. Only US exit routing passed;
   // completed FR/BR/IN checks returned US, and JP sessions failed to launch.
-  readonly proxyCountries = ["US"] as const;
+  readonly proxyCountries = PROXY_COUNTRIES_BY_PROVIDER.TILION;
   readonly proxyUnsupportedReason = "Tilion's residential US exit is verified; its region option did not verify residential exits in FR, BR, IN, or JP in the October 11 pilot";
   private base = (process.env.TILION_BASE_URL || "https://api.tilion.dev").replace(/\/+$/, "");
 

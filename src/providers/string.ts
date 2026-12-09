@@ -1,12 +1,12 @@
 import type { ProviderClient, ProviderSession, SessionOptions } from "../types.js";
-import { PROXY_COUNTRIES } from "../benchmarks/proxy-get/schema.js";
+import { PROXY_COUNTRIES_BY_PROVIDER } from "./proxy-capabilities.js";
 import { requireEnv } from "../utils/env.js";
 
 export class StringProvider implements ProviderClient {
   readonly name = "STRING";
   // Residential exits for Proxy Performance, targeted by ISO country code on the connect URL
   // (portal.usestring.ai/docs).
-  readonly proxyCountries = PROXY_COUNTRIES;
+  readonly proxyCountries = PROXY_COUNTRIES_BY_PROVIDER.STRING;
   readonly releasesOnDisconnect = true;
   private cdpUrl: string;
 

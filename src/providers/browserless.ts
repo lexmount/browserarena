@@ -1,12 +1,12 @@
 import type { ProviderClient, ProviderSession, SessionOptions } from "../types.js";
-import { PROXY_COUNTRIES } from "../benchmarks/proxy-get/schema.js";
+import { PROXY_COUNTRIES_BY_PROVIDER } from "./proxy-capabilities.js";
 import { requireEnv } from "../utils/env.js";
 
 export class BrowserlessProvider implements ProviderClient {
   readonly name = "BROWSERLESS";
   // Built-in residential proxy, targeted by ISO country code on the connect URL
   // (docs.browserless.io/baas/features/proxies).
-  readonly proxyCountries = PROXY_COUNTRIES;
+  readonly proxyCountries = PROXY_COUNTRIES_BY_PROVIDER.BROWSERLESS;
   readonly releasesOnDisconnect = true;
   private cdpUrl: string;
 

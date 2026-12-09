@@ -1,5 +1,5 @@
 import type { ProviderClient, ProviderSession, RecordingResult, SessionOptions, ProxyCountry } from "../types.js";
-import { PROXY_COUNTRIES } from "../benchmarks/proxy-get/schema.js";
+import { PROXY_COUNTRIES_BY_PROVIDER } from "./proxy-capabilities.js";
 import { requireEnv } from "../utils/env.js";
 import { randomUUID } from "node:crypto";
 import Kernel from "@onkernel/sdk";
@@ -58,7 +58,7 @@ class KernelProxySessions {
 
 export class KernelProvider implements ProviderClient {
   readonly name = "KERNEL";
-  readonly proxyCountries = PROXY_COUNTRIES;
+  readonly proxyCountries = PROXY_COUNTRIES_BY_PROVIDER.KERNEL;
   private proxySessions = new KernelProxySessions();
   readonly recordingUnsupportedReason = "Headless Kernel does not support recording; use --provider=kernel-headful with --record";
 
@@ -96,7 +96,7 @@ export class KernelProvider implements ProviderClient {
 
 export class KernelHeadfulProvider implements ProviderClient {
   readonly name = "KERNEL_HEADFUL";
-  readonly proxyCountries = PROXY_COUNTRIES;
+  readonly proxyCountries = PROXY_COUNTRIES_BY_PROVIDER.KERNEL_HEADFUL;
   private proxySessions = new KernelProxySessions();
   private _replayId: string | null = null;
 

@@ -1,11 +1,11 @@
 import type { ProviderClient, ProviderSession, RecordingResult, SessionOptions } from "../types.js";
-import { PROXY_COUNTRIES } from "../benchmarks/proxy-get/schema.js";
+import { PROXY_COUNTRIES_BY_PROVIDER } from "./proxy-capabilities.js";
 import { createAnchorbrowserClient, Recordings, Sessions, type Client, type SessionCreateRequestSchema } from "anchorbrowser";
 import { requireEnv } from "../utils/env.js";
 
 export class AnchorBrowserProvider implements ProviderClient {
   readonly name = "ANCHORBROWSER";
-  readonly proxyCountries = PROXY_COUNTRIES;
+  readonly proxyCountries = PROXY_COUNTRIES_BY_PROVIDER.ANCHORBROWSER;
   private _client: Client | null = null;
 
   computeCost(seconds: number): number {

@@ -6,7 +6,7 @@ import test from 'node:test';
 import { createHash } from 'node:crypto';
 import { activeResultsDir, activateRelease, addRun, prepareReference, referenceDates, SUITE_BENCHMARKS } from './releases.js';
 
-function fixture(providers = ['tilion', 'lexmount-normal']) {
+function fixture(providers = ['tilion', 'lexmount-normal'], supportedCountries = ['US']) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'arena-release-'));
   const reference = path.join(root, 'reference'), prepared = path.join(root, 'prepared');
   const raw = (JSON.stringify({ created_at: '2030-02-01T12:00:00Z', success: true }) + '\n').repeat(100);
@@ -14,7 +14,7 @@ function fixture(providers = ['tilion', 'lexmount-normal']) {
     for (const level of benchmark === 'hello-browser' ? ['c1', 'c10'] : benchmark === 'proxy-get' ? [''] : ['c1']) {
       const directory = path.join(reference, benchmark, provider, '2030-02-01', level);
       fs.mkdirSync(directory, { recursive: true }); fs.writeFileSync(path.join(directory, 'results.jsonl'), benchmark === 'proxy-get'
-        ? ['US', 'FR', 'BR', 'IN', 'JP'].flatMap(country => Array.from({ length: country === 'US' ? 50 : 1 }, () => JSON.stringify({ country, status: country === 'US' ? 'success' : 'unsupported' }))).join('\n') + '\n' : raw);
+        ? ['US', 'FR', 'BR', 'IN', 'JP'].flatMap(country => Array.from({ length: supportedCountries.includes(country) ? 50 : 1 }, () => JSON.stringify({ country, status: supportedCountries.includes(country) ? 'success' : 'unsupported' }))).join('\n') + '\n' : raw);
       fs.writeFileSync(path.join(directory, 'results.log'), 'private evidence');
     }
   }
@@ -104,3 +104,12 @@ for (const provider of ['lexmount-light', 'lexmount-normal']) {
     } finally { fs.rmSync(f.root, { recursive: true }); }
   });
 }
+
+test('providers without a verified proxy publish unsupported markers but cannot claim measured countries', () => {
+  const complete = fixture(['aws-agentcore'], []), invalid = fixture(['aws-agentcore'], ['US']);
+  try {
+    const release = prepareReference(complete.reference, complete.prepared, '2030-02-03', 'a'.repeat(40), 'b'.repeat(40));
+    release.complete = true; activateRelease(complete.root, complete.prepared, release);
+    assert.throws(() => referenceDates(invalid.reference), /complete official reference/);
+  } finally { fs.rmSync(complete.root, { recursive: true }); fs.rmSync(invalid.root, { recursive: true }); }
+});

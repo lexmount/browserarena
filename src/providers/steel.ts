@@ -1,11 +1,11 @@
 import type { ProviderClient, ProviderSession, RecordingResult, SessionOptions } from "../types.js";
-import { PROXY_COUNTRIES } from "../benchmarks/proxy-get/schema.js";
+import { PROXY_COUNTRIES_BY_PROVIDER } from "./proxy-capabilities.js";
 import { requireEnv } from "../utils/env.js";
 import Steel from "steel-sdk";
 
 export class SteelProvider implements ProviderClient {
   readonly name = "STEEL";
-  readonly proxyCountries = PROXY_COUNTRIES;
+  readonly proxyCountries = PROXY_COUNTRIES_BY_PROVIDER.STEEL;
   private _client: Steel | null = null;
 
   computeCost(seconds: number): number {

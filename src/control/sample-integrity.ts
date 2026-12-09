@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { resolveProvider } from '../providers/index.js';
+import { declaredProxyCountries } from '../providers/proxy-capabilities.js';
 import { PROXY_COUNTRIES } from '../benchmarks/proxy-get/schema.js';
 import type { SuiteBenchmark } from './releases.js';
 
@@ -20,7 +20,7 @@ export function validateRun(directory: string, benchmark: SuiteBenchmark, provid
     });
   };
   if (benchmark === 'proxy-get') {
-    const supported = resolveProvider(provider).proxyCountries || [];
+    const supported = declaredProxyCountries(provider);
     const rows = read('results.jsonl');
     if (rows.some(row => !PROXY_COUNTRIES.includes(row.country as typeof PROXY_COUNTRIES[number]))) throw new Error('Unexpected proxy country');
     for (const country of PROXY_COUNTRIES) {

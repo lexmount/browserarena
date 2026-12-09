@@ -1,5 +1,5 @@
 import type { ProviderClient, ProviderSession, RecordingResult, SessionOptions } from "../types.js";
-import { PROXY_COUNTRIES } from "../benchmarks/proxy-get/schema.js";
+import { PROXY_COUNTRIES_BY_PROVIDER } from "./proxy-capabilities.js";
 import { requireEnv } from "../utils/env.js";
 
 interface SessionResponse {
@@ -37,7 +37,7 @@ export function notteStagingTarget(): NotteTarget {
 
 export class NotteProvider implements ProviderClient {
   readonly name: NotteTarget["name"];
-  readonly proxyCountries = PROXY_COUNTRIES;
+  readonly proxyCountries = PROXY_COUNTRIES_BY_PROVIDER.NOTTE;
   private apiKey: string | null = null;
   private baseUrl: string;
   private apiKeyEnv: string;
