@@ -584,3 +584,30 @@ test("Turnstile still rejects late verdicts and preserves server rejection", asy
     assert.equal(row.cleanup.released, true);
   }
 });
+
+
+test("free Browserbase is an explicit no-proxy variant with solving and ownership cleanup", async () => {
+  assert.ok(!configuration().providers.includes("browserbase-no-proxy"));
+  assert.deepEqual(configuration({ providers: ["browserbase-no-proxy"] }).providers, ["browserbase-no-proxy"]);
+  assert.deepEqual(REQUIRED_ENV["browserbase-no-proxy"], REQUIRED_ENV.browserbase);
+  const requests = [], releases = [];
+  class SDK {
+    constructor(options) {
+      assert.equal(options.maxRetries, 0);
+      this.sessions = {
+        create: async body => { requests.push(body); return { id: "free-session", connectUrl: "wss://example.test" }; },
+        update: async (id, body) => { releases.push({ id, body }); },
+      };
+    }
+  }
+  for (const provider of ["browserbase-no-proxy", "browserbase"]) {
+    const session = await createProviders(() => ({ Browserbase: SDK }), { BROWSERBASE_PROJECT_ID: "project" })(provider);
+    assert.equal(session.configuration.proxy, provider === "browserbase");
+    assert.equal(session.configuration.solveCaptchas, true);
+    await session.release();
+  }
+  assert.deepEqual(requests.map(r => r.proxies), [false, true]);
+  assert.ok(requests.every(r => r.browserSettings.solveCaptchas === true));
+  assert.equal(releases.length, 2);
+  assert.ok(releases.every(r => r.body.status === "REQUEST_RELEASE" && r.body.projectId === "project"));
+});

@@ -14,6 +14,8 @@ export const PROVIDERS = ["kernel", "browserbase", "browser-use", "steel", "nott
 export const DAILY_EXCLUDED = ["tilion", "hyperbrowser", "browserless",
   "lexmount-light", "lexmount-normal"];
 export const DAILY_PROVIDERS = PROVIDERS.filter(provider => !DAILY_EXCLUDED.includes(provider));
+// Explicit opt-in variants never change the default daily population.
+export const OPTIONAL_PROVIDERS = ["browserbase-no-proxy"];
 export const PROTOCOL_VERSION = 5;
 
 // What a success means for a type. The status a success records follows from it,
@@ -117,7 +119,7 @@ export function configuration(input = {}) {
     throw new Error("rounds must be an integer from 1 through 20");
   if (!Array.isArray(config.providers) || !config.providers.length ||
       new Set(config.providers).size !== config.providers.length ||
-      config.providers.some(name => !PROVIDERS.includes(name)))
+      config.providers.some(name => ![...PROVIDERS, ...OPTIONAL_PROVIDERS].includes(name)))
     throw new Error(`providers must be a unique subset of: ${PROVIDERS.join(", ")}`);
   if (!Number.isSafeInteger(config.concurrency) || config.concurrency < 1 || config.concurrency > 3)
     throw new Error("concurrency must be an integer from 1 through 3");

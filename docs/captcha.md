@@ -331,3 +331,11 @@ Chromium). The daily-script tests need GNU `timeout` and fail on macOS; run them
 on Linux (CI or the runner). `npm --prefix web test`
 checks loading and validation. `npm --prefix web run test:layout` checks the
 CAPTCHA route, partial campaigns and its API as part of the website suite.
+
+
+`--provider browserbase-no-proxy` explicitly selects Browserbase without its paid
+proxy feature while keeping native CAPTCHA solving enabled. It uses the same
+`BROWSERBASE_API_KEY` and `BROWSERBASE_PROJECT_ID`. This optional variant is not
+part of the default or daily provider population. Report it separately from
+`browserbase`, whose proxy-enabled preset is unchanged; their egress conditions
+differ.
