@@ -586,7 +586,7 @@ test("Turnstile still rejects late verdicts and preserves server rejection", asy
 });
 
 
-test("free Browserbase is an explicit no-proxy variant with solving and ownership cleanup", async () => {
+test("free Browserbase explicitly disables paid proxy and solver features and retains cleanup", async () => {
   assert.ok(!configuration().providers.includes("browserbase-no-proxy"));
   assert.deepEqual(configuration({ providers: ["browserbase-no-proxy"] }).providers, ["browserbase-no-proxy"]);
   assert.deepEqual(REQUIRED_ENV["browserbase-no-proxy"], REQUIRED_ENV.browserbase);
@@ -603,11 +603,11 @@ test("free Browserbase is an explicit no-proxy variant with solving and ownershi
   for (const provider of ["browserbase-no-proxy", "browserbase"]) {
     const session = await createProviders(() => ({ Browserbase: SDK }), { BROWSERBASE_PROJECT_ID: "project" })(provider);
     assert.equal(session.configuration.proxy, provider === "browserbase");
-    assert.equal(session.configuration.solveCaptchas, true);
+    assert.equal(session.configuration.solveCaptchas, provider === "browserbase");
     await session.release();
   }
   assert.deepEqual(requests.map(r => r.proxies), [false, true]);
-  assert.ok(requests.every(r => r.browserSettings.solveCaptchas === true));
+  assert.deepEqual(requests.map(r => r.browserSettings.solveCaptchas), [false, true]);
   assert.equal(releases.length, 2);
   assert.ok(releases.every(r => r.body.status === "REQUEST_RELEASE" && r.body.projectId === "project"));
 });
