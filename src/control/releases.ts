@@ -13,7 +13,17 @@ export type Release = {
   reference_revision: string; measurement_revision: string;
   workloads: Record<SuiteBenchmark, string>; sources: ReleaseSource[];
   captcha_campaigns?: string[];
+  controller_revision?: string;
+  runner?: { label: string; node_version: string; cpu_limit_cores?: number; memory_limit_bytes?: number };
 };
+function runnerInfo(): Release['runner'] {
+  const read = (file: string) => { try { return fs.readFileSync(file, 'utf8').trim(); } catch { return ''; } };
+  const [quota, period] = read('/sys/fs/cgroup/cpu.max').split(/\s+/).map(Number);
+  const memory = Number(read('/sys/fs/cgroup/memory.max'));
+  return { label: process.env.BROWSERARENA_RUNNER_LABEL || 'Configured runtime', node_version: process.version,
+    ...(quota > 0 && period > 0 && { cpu_limit_cores: quota / period }),
+    ...(memory > 0 && Number.isFinite(memory) && { memory_limit_bytes: memory }) };
+}
 export function validDate(date: string) {
   return /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(Date.parse(date))
     && new Date(date).toISOString().slice(0, 10) === date;
@@ -60,7 +70,7 @@ export function prepareReference(reference: string, destination: string, date: s
     throw new Error('Invalid release date or source revision');
   const workloads = referenceDates(reference);
   const release: Release = { schema_version: 1, date, complete: false, created_at: new Date().toISOString(),
-    reference_revision: referenceRevision, measurement_revision: measurementRevision, workloads, sources: [] };
+    reference_revision: referenceRevision, measurement_revision: measurementRevision, workloads, sources: [], runner: runnerInfo() };
   for (const benchmark of SUITE_BENCHMARKS) for (const provider of directories(path.join(reference, benchmark))) {
     if (measuredProviders.includes(provider)) continue;
     const source = path.join(reference, benchmark, provider, workloads[benchmark]);

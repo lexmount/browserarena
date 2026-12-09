@@ -8,6 +8,7 @@ import { prepareReference, addRun, activateRelease, SUITE_BENCHMARKS, type Relea
 import { validateCampaign } from '../benchmarks/captcha/publication.js';
 import { resolveProvider } from '../providers/index.js';
 import { PROXY_COUNTRIES } from '../benchmarks/proxy-get/schema.js';
+import { Lexmount } from 'lexmount';
 
 const [root, id] = process.argv.slice(2);
 if (!root || !/^\d{4}-\d{2}-\d{2}-hk-[a-f0-9-]+$/.test(id || '')) throw new Error('Invalid suite job');
@@ -19,16 +20,38 @@ const results = process.env.BROWSERARENA_RESULTS_DIR || path.join(root, 'results
 const reference = syncFs.existsSync(path.join(repository, 'seed-results')) ? path.join(repository, 'seed-results') : path.join(repository, 'results');
 const work = path.join(root, 'evidence', id);
 const prepared = path.join(results, '.pending', id);
-let sessionsStarted = false, safeToUnlock = false;
+let sessionsStarted = syncFs.existsSync(path.join(work, 'results')), safeToUnlock = false;
 
-async function accountIsIdle() {
-  const response = await fetch(`${process.env.LEXMOUNT_BASE_URL || 'https://api.lexmount.com'}/instance/v2/sessions`, {
-    method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': process.env.LEXMOUNT_API_KEY!, 'x-project-id': process.env.LEXMOUNT_PROJECT_ID! },
-    body: JSON.stringify({ status: 'active' }), signal: AbortSignal.timeout(15_000),
-  });
-  const data = await response.json();
-  if (!response.ok || !Array.isArray(data.sessions)) throw new Error('无法确认云端会话状态');
-  return data.sessions.length === 0;
+async function activeSessionIds() {
+  const client = new Lexmount({ apiKey: process.env.LEXMOUNT_API_KEY!, projectId: process.env.LEXMOUNT_PROJECT_ID!,
+    ...(process.env.LEXMOUNT_BASE_URL && { baseUrl: process.env.LEXMOUNT_BASE_URL }) });
+  const response = await client.sessions.list({ status: 'active' });
+  if (response.sessions.some(session => typeof session.id !== 'string' || !session.id)) throw new Error('无法确认云端会话状态');
+  return new Set(response.sessions.map(session => session.id));
+}
+function stageRecords(directory: string, benchmark: SuiteBenchmark): Record<string, unknown>[] {
+  const files = benchmark === 'proxy-get' ? ['results.jsonl'] : (benchmark === 'hello-browser' ? [1, 10] : [1]).map(c => `c${c}/results.jsonl`);
+  return files.flatMap(file => syncFs.readFileSync(path.join(directory, file), 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line)));
+}
+async function waitForOwnedCleanup(directory: string, benchmark: SuiteBenchmark) {
+  const records = stageRecords(directory, benchmark);
+  if (records.some(row => (row.error_stage === 'session_create' || row.error_stage === 'create') && !row.id && !row.session_id))
+    throw new Error('存在无法确认是否创建成功的会话，请先核查');
+  const owned = new Set(records.map(row => row.id || row.session_id).filter((id): id is string => typeof id === 'string'));
+  const timeout = Number(process.env.BROWSERARENA_CLEANUP_TIMEOUT_MS || 60_000);
+  if (!Number.isInteger(timeout) || timeout < 100 || timeout > 120_000) throw new Error('会话清理等待时间无效');
+  const deadline = Date.now() + timeout;
+  for (;;) {
+    const active = await activeSessionIds();
+    if (![...owned].some(id => active.has(id))) return;
+    if (Date.now() >= deadline) throw new Error('本任务创建的会话仍未释放，已停止后续测试');
+    await new Promise(resolve => setTimeout(resolve, Math.min(2_000, timeout)));
+  }
+}
+async function checkpoint(release: Release) {
+  const file = path.join(work, 'progress.json');
+  await fs.writeFile(file + '.tmp', JSON.stringify(release), { mode: 0o600 });
+  await fs.rename(file + '.tmp', file);
 }
 async function command(args: string[], name: string) {
   const file = await fs.open(path.join(work, `${name}.log`), 'wx', 0o600);
@@ -39,7 +62,7 @@ async function command(args: string[], name: string) {
       });
       const timer = setTimeout(() => child.kill('SIGTERM'), 90 * 60_000);
       const force = setTimeout(() => child.kill('SIGKILL'), 91 * 60_000);
-      child.once('error', reject);
+      child.once('error', error => { clearTimeout(timer); clearTimeout(force); reject(error); });
       child.once('exit', (code, signal) => {
         clearTimeout(timer); clearTimeout(force);
         code === 0 ? resolve() : reject(new Error(`${name} 未正常结束（${code ?? signal}）`));
@@ -98,14 +121,30 @@ async function addSupplemental(release: Release) {
   }
 }
 try {
+  if (await fs.readFile(path.join(root, 'active', 'job'), 'utf8') !== id) throw new Error('任务不持有运行锁');
+  if (job.status === 'needs_review' && !process.argv.includes('--resume')) throw new Error('需核查任务不能自动恢复');
+  job.status = 'running';
+  job.controller_revision = process.env.BROWSERARENA_CONTROLLER_REVISION || process.env.BROWSERARENA_REVISION;
   job.worker_pid = process.pid; await saveJob(root, job);
   if (!process.env.LEXMOUNT_API_KEY || !process.env.LEXMOUNT_PROJECT_ID) throw new Error('缺少测试配置');
-  if (!(await accountIsIdle())) throw new Error('测试账号仍有活动会话，请先核对');
   if (syncFs.existsSync(path.join(results, 'releases', options.releaseDate))) throw new Error('这个比较版本已经发布');
   await fs.mkdir(work, { recursive: true });
-  const release = prepareReference(reference, prepared, options.releaseDate, process.env.BROWSERARENA_REFERENCE_REVISION!,
-    process.env.BROWSERARENA_REVISION!, options.providers);
-  await addSupplemental(release);
+  const active = await activeSessionIds();
+  const baseline = path.join(work, 'baseline-sessions.json');
+  if (!syncFs.existsSync(baseline)) await fs.writeFile(baseline, JSON.stringify({ ids: [...active], observed_at: new Date().toISOString() }), { mode: 0o600 });
+  let release: Release;
+  if (syncFs.existsSync(path.join(work, 'progress.json'))) {
+    release = JSON.parse(await fs.readFile(path.join(work, 'progress.json'), 'utf8'));
+    if (release.date !== options.releaseDate || release.reference_revision !== process.env.BROWSERARENA_REFERENCE_REVISION
+      || release.measurement_revision !== process.env.BROWSERARENA_REVISION) throw new Error('恢复任务的协议或源码版本不一致');
+  } else {
+    // Reconstruct derived staging files, never the original measured samples.
+    await fs.rm(prepared, { recursive: true, force: true });
+    release = prepareReference(reference, prepared, options.releaseDate, process.env.BROWSERARENA_REFERENCE_REVISION!,
+      process.env.BROWSERARENA_REVISION!, options.providers);
+    await addSupplemental(release); await checkpoint(release);
+  }
+  release.controller_revision = job.controller_revision;
   for (const benchmark of SUITE_BENCHMARKS) for (const provider of options.providers) {
     job.error = `正在运行 ${benchmark} · ${provider}`; await saveJob(root, job);
     const date = release.workloads[benchmark];
@@ -113,14 +152,17 @@ try {
       `--runs=${benchmark === 'proxy-get' ? 50 : 100}`, `--concurrency=${benchmark === 'hello-browser' ? '1,10' : '1'}`,
       ...(benchmark === 'browser-throughput' ? ['--loops=1', '--articles=fixed'] : []),
       ...(benchmark === 'proxy-get' ? ['--countries=US,FR,BR,IN,JP', '--rate=10', `--run-id=${id}-${provider}`] : [])];
-    if (benchmark === 'proxy-get') await command([...args, '--preflight'], `${benchmark}-${provider}-preflight`);
-    sessionsStarted = true;
-    await command(args, `${benchmark}-${provider}`);
-    if (!(await accountIsIdle())) throw new Error('云端仍有活动会话，已停止后续测试');
     const directory = path.join(work, 'results', benchmark, provider, date);
+    if (!syncFs.existsSync(directory)) {
+      if (benchmark === 'proxy-get') await command([...args, '--preflight'], `${benchmark}-${provider}-preflight`);
+      sessionsStarted = true;
+      await command(args, `${benchmark}-${provider}`);
+    }
     assertSamples(directory, benchmark, provider);
-    addRun(release, prepared, directory, benchmark, provider, date, 'measured');
-    await fs.writeFile(path.join(work, 'progress.json'), JSON.stringify(release));
+    await waitForOwnedCleanup(directory, benchmark);
+    if (!release.sources.some(source => source.origin === 'measured' && source.benchmark === benchmark && source.provider === provider))
+      addRun(release, prepared, directory, benchmark, provider, date, 'measured');
+    await checkpoint(release);
   }
   release.complete = true; activateRelease(results, prepared, release);
   job.status = 'finished'; delete job.error; safeToUnlock = true;

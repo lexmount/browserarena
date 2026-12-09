@@ -7,7 +7,7 @@ import { hostname } from 'node:os';
 export type CaptchaJobOptions = { kind?: 'captcha'; rounds: number; providers: string[]; excludeTypes: string[] };
 export type SuiteJobOptions = { kind: 'suite'; rounds: 100; providers: string[]; excludeTypes: []; releaseDate: string };
 export type JobOptions = CaptchaJobOptions | SuiteJobOptions;
-export type Job = JobOptions & { id: string; started_at: string; status: 'running' | 'finished' | 'failed' | 'needs_review'; finished_at?: string; error?: string; worker_pid?: number; host?: string };
+export type Job = JobOptions & { id: string; started_at: string; status: 'running' | 'finished' | 'failed' | 'needs_review'; finished_at?: string; error?: string; worker_pid?: number; host?: string; controller_revision?: string };
 const types = ['turnstile', 'recaptcha', 'hcaptcha', 'recaptcha-v3', 'geetest', 'text', 'perimeterx'];
 export function parseJob(value: unknown): CaptchaJobOptions {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('任务参数无效');
