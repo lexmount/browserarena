@@ -71,7 +71,9 @@ date in the form. Set `BROWSERARENA_RUNNER_LABEL` to the runner's public locatio
 label; the manifest also records Node and available container CPU/memory limits.
 
 Competitors come from the latest complete upstream day for each benchmark.
-The throughput run uses that reference day's page rotation. Completed CAPTCHA
+The reference revision is fixed when a run starts; later upstream publications
+belong to a subsequent release. The throughput run uses that reference day's
+page rotation. Completed CAPTCHA
 results are reused with an upstream campaign of the same protocol; the
 comparison includes only types measured by every method. Upstream weekly Bot
 Detection aggregates are included unchanged because this repository does not
