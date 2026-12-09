@@ -11,8 +11,8 @@ for (const route of ["/", "/throughput", "/proxies", "/captcha"]) {
       await expect(table.getByRole("row", { name: /Lexmount\(light\)/ })).toBeVisible();
     }
     if (route === "/captcha") {
-      await expect(page.getByText("Latest publication", { exact: false })).toContainText("11 November 2026");
-      await expect(page.getByRole("region", { name: "Published CAPTCHA campaigns" })).toContainText("Nov 10, 2026");
+      await expect(page.getByText("Latest runs", { exact: false })).toContainText("11 November 2026");
+      await expect(page.getByRole("region", { name: "Runs", exact: true })).toContainText("Nov 11, 2026");
     }
   });
 }

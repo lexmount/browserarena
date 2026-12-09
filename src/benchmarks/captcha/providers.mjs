@@ -17,13 +17,16 @@ export function createProviders(load, env = process.env, request = fetch) {
     return text ? JSON.parse(text) : null;
   }
   return async function create(provider) {
-    if (provider === "browserbase") {
+    if (provider === "browserbase" || provider === "browserbase-no-proxy") {
+      const useProxy = provider === "browserbase";
+      // The free-plan baseline has neither proxy access nor CAPTCHA solving.
+      const solveCaptchas = provider === "browserbase";
       const { Browserbase } = load("@browserbasehq/sdk");
       const client = new Browserbase({ apiKey: env.BROWSERBASE_API_KEY, maxRetries: 0, timeout: 60_000 });
       const data = await client.sessions.create({ projectId: env.BROWSERBASE_PROJECT_ID, region: "us-east-1",
-        proxies: true, timeout: 300, browserSettings: { solveCaptchas: true, blockAds: false } });
+        proxies: useProxy, timeout: 300, browserSettings: { solveCaptchas, blockAds: false } });
       return { id: data.id, cdpUrl: data.connectUrl,
-        configuration: { solveCaptchas: true, proxy: true, region: "us-east-1" },
+        configuration: { solveCaptchas, proxy: useProxy, region: "us-east-1" },
         release: () => client.sessions.update(data.id, { status: "REQUEST_RELEASE", projectId: env.BROWSERBASE_PROJECT_ID }, { maxRetries: 0, timeout: 30_000 }) };
     }
     if (provider === "steel") {
@@ -177,6 +180,7 @@ export function createProviders(load, env = process.env, request = fetch) {
 
 export const REQUIRED_ENV = {
   kernel: ["KERNEL_API_KEY"], browserbase: ["BROWSERBASE_API_KEY", "BROWSERBASE_PROJECT_ID"],
+  "browserbase-no-proxy": ["BROWSERBASE_API_KEY", "BROWSERBASE_PROJECT_ID"],
   "browser-use": ["BROWSER_USE_API_KEY"], steel: ["STEEL_API_KEY"], notte: ["NOTTE_API_KEY"],
   hyperbrowser: ["HYPERBROWSER_API_KEY"], anchorbrowser: ["ANCHORBROWSER_API_KEY"],
   browserless: ["BROWSERLESS_API_KEY"], tilion: ["TILION_API_KEY"],
