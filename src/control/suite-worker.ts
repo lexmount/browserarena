@@ -7,7 +7,7 @@ import { saveJob, parseSuiteJob, type Job } from './jobs.js';
 import { prepareReference, addRun, activateRelease, SUITE_BENCHMARKS, type Release, type SuiteBenchmark } from './releases.js';
 import { validateCampaign } from '../benchmarks/captcha/publication.js';
 import { validateRun } from './sample-integrity.js';
-import { Lexmount } from 'lexmount';
+import { Lexmount, SessionNotFoundError } from 'lexmount';
 
 const [root, id] = process.argv.slice(2);
 if (!root || !/^\d{4}-\d{2}-\d{2}-hk-[a-f0-9-]+$/.test(id || '')) throw new Error('Invalid suite job');
@@ -21,12 +21,24 @@ const work = path.join(root, 'evidence', id);
 const prepared = path.join(results, '.pending', id);
 let sessionsStarted = syncFs.existsSync(path.join(work, 'results')), safeToUnlock = false;
 
-async function activeSessionIds() {
+async function activeSessionIds(owned?: Set<string>) {
   const client = new Lexmount({ apiKey: process.env.LEXMOUNT_API_KEY!, projectId: process.env.LEXMOUNT_PROJECT_ID!,
     ...(process.env.LEXMOUNT_BASE_URL && { baseUrl: process.env.LEXMOUNT_BASE_URL }) });
   const response = await client.sessions.list({ status: 'active' });
   if (response.sessions.some(session => typeof session.id !== 'string' || !session.id)) throw new Error('无法确认云端会话状态');
-  return new Set(response.sessions.map(session => session.id));
+  const active = new Set(response.sessions.map(session => session.id));
+  if (owned && (response.pagination.totalPages > 1 || response.pagination.totalCount > response.sessions.length)) {
+    // SDK list() has no page selector. Look up only owned IDs when the list is incomplete.
+    const ids = [...owned];
+    for (let offset = 0; offset < ids.length; offset += 10) await Promise.all(ids.slice(offset, offset + 10).map(async id => {
+      try {
+        const session = await client.sessions.get(id);
+        if (session.id !== id) throw new Error('云端会话身份不匹配');
+        if (session.status === 'closed') active.delete(id); else active.add(id);
+      } catch (error) { if (error instanceof SessionNotFoundError) active.delete(id); else throw error; }
+    }));
+  }
+  return active;
 }
 function stageRecords(directory: string, benchmark: SuiteBenchmark): Record<string, unknown>[] {
   const files = benchmark === 'proxy-get' ? ['results.jsonl'] : (benchmark === 'hello-browser' ? [1, 10] : [1]).map(c => `c${c}/results.jsonl`);
@@ -41,7 +53,7 @@ async function waitForOwnedCleanup(directory: string, benchmark: SuiteBenchmark)
   if (!Number.isInteger(timeout) || timeout < 100 || timeout > 120_000) throw new Error('会话清理等待时间无效');
   const deadline = Date.now() + timeout;
   for (;;) {
-    const active = await activeSessionIds();
+    const active = await activeSessionIds(owned);
     if (![...owned].some(id => active.has(id))) return;
     if (Date.now() >= deadline) throw new Error('本任务创建的会话仍未释放，已停止后续测试');
     await new Promise(resolve => setTimeout(resolve, Math.min(2_000, timeout)));

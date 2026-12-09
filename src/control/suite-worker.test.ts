@@ -35,7 +35,7 @@ function scenario(mode: string) {
   fs.writeFileSync(path.join(repo, 'dist/cli.js'), `const fs=require('fs'),p=require('path');const args=Object.fromEntries(process.argv.slice(2).filter(a=>a.includes('=')).map(a=>a.slice(2).split('=')));if(process.argv.includes('--preflight'))process.exit(0);fs.appendFileSync(process.env.TEST_SUITE_CALLS,args.benchmark+'\\n');if(process.env.TEST_SUITE_MODE==='crash')process.exit(1);const b=args.benchmark,dir=p.join('results',b,args.provider,args['run-date']);fs.mkdirSync(dir,{recursive:true});const count=process.env.TEST_SUITE_MODE==='incomplete'?99:100;for(const level of b==='hello-browser'?[1,10]:[1]){const file=p.join(dir,b==='proxy-get'?'':('c'+level),'results.jsonl');fs.mkdirSync(p.dirname(file),{recursive:true});const rows=b==='proxy-get'?['US','FR','BR','IN','JP'].flatMap(country=>Array.from({length:country==='US'?50:1},()=>({country,status:country==='US'?'success':'unsupported',created_at:'2030-02-02T00:00:00Z',cleanup_error:null}))):Array.from({length:count},()=>({created_at:'2030-02-02T00:00:00Z',success:true,warmup:false,id:'owned',session_release_ms:1}));fs.writeFileSync(file,rows.map(r=>JSON.stringify(r)).join('\\n')+'\\n');}`);
   const api = path.join(root, 'api.cjs'), modeFile = path.join(root, 'mode'), portFile = path.join(root, 'port');
   fs.writeFileSync(modeFile, mode);
-  fs.writeFileSync(api, `const fs=require('fs'),http=require('http');let calls=0;const root=${JSON.stringify(root)};const server=http.createServer((req,res)=>{if(req.method!=='POST'||req.url!=='/instance/v2/sessions'||req.headers['x-project-id']!=='test-only'){res.writeHead(400);res.end('Unexpected API request');return}req.resume();calls++;const mode=fs.readFileSync(root+'/mode','utf8');const id=mode==='busy'?'other-workload':mode==='unreleased'&&calls>1?'owned':null;res.setHeader('content-type','application/json');res.end(JSON.stringify({sessions:id?[{session_id:id,status:'active',project_id:'test-only'}]:[]}));});server.listen(0,'127.0.0.1',()=>fs.writeFileSync(root+'/port',String(server.address().port)));`);
+  fs.writeFileSync(api, `const fs=require('fs'),http=require('http');let calls=0;const root=${JSON.stringify(root)};const server=http.createServer((req,res)=>{if(req.method!=='POST'||req.headers['x-project-id']!=='test-only'){res.writeHead(400);res.end('Unexpected API request');return}const mode=fs.readFileSync(root+'/mode','utf8');res.setHeader('content-type','application/json');if(req.url==='/instance/session'){let body='';req.on('data',b=>body+=b);req.on('end',()=>{if(JSON.parse(body).session_id!=='owned'){res.writeHead(400);res.end('Foreign lookup');return}if(mode==='paged-closed'){res.writeHead(404);res.end('{}')}else res.end(JSON.stringify({session_id:'owned',status:'active'}))});return}if(req.url!=='/instance/v2/sessions'){res.writeHead(400);res.end('Unexpected API request');return}req.resume();calls++;const id=mode==='busy'||mode.startsWith('paged')?'other-workload':mode==='unreleased'&&calls>1?'owned':null;res.end(JSON.stringify({sessions:id?[{session_id:id,status:'active',project_id:'test-only'}]:[],...(mode.startsWith('paged')?{pagination:{currentPage:1,pageSize:1,totalCount:2,totalPages:2,activeCount:2}}:{})}));});server.listen(0,'127.0.0.1',()=>fs.writeFileSync(root+'/port',String(server.address().port)));`);
   const server = spawn(process.execPath, [api], { stdio: 'ignore' });
   for (let i = 0; i < 200 && !fs.existsSync(portFile); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
   if (!fs.existsSync(portFile)) { server.kill(); throw new Error('Offline API fixture did not start'); }
@@ -90,5 +90,18 @@ test('an explicit reconciled resume preserves complete measurements and never pa
     assert.equal(f.status().status, 'finished', f.status().error);
     assert.equal(fs.readFileSync(file, 'utf8'), original);
     assert.deepEqual(fs.readFileSync(path.join(f.root, 'calls.log'), 'utf8').trim().split('\n'), ['hello-browser', 'browser-throughput', 'proxy-get']);
+  } finally { f.cleanup(); }
+});
+
+test('an owned session hidden beyond the active-session list page still blocks publication', () => {
+  const f = scenario('paged-unreleased'); try {
+    assert.equal(f.run.status, 0, f.run.stderr); assert.equal(f.status().status, 'needs_review');
+    assert.equal(fs.existsSync(path.join(f.root, 'active')), true); assert.equal(activeResultsDir(f.results), f.results);
+  } finally { f.cleanup(); }
+});
+test('a paginated project list does not block completed owned sessions or query foreign IDs', () => {
+  const f = scenario('paged-closed'); try {
+    assert.equal(f.run.status, 0, f.run.stderr); assert.equal(f.status().status, 'finished', f.status().error);
+    assert.equal(fs.existsSync(path.join(f.root, 'active')), false);
   } finally { f.cleanup(); }
 });
