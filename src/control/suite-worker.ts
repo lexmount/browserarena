@@ -6,8 +6,7 @@ import { spawn } from 'node:child_process';
 import { saveJob, parseSuiteJob, type Job } from './jobs.js';
 import { prepareReference, addRun, activateRelease, SUITE_BENCHMARKS, type Release, type SuiteBenchmark } from './releases.js';
 import { validateCampaign } from '../benchmarks/captcha/publication.js';
-import { resolveProvider } from '../providers/index.js';
-import { PROXY_COUNTRIES } from '../benchmarks/proxy-get/schema.js';
+import { validateRun } from './sample-integrity.js';
 import { Lexmount } from 'lexmount';
 
 const [root, id] = process.argv.slice(2);
@@ -69,24 +68,6 @@ async function command(args: string[], name: string) {
       });
     });
   } finally { await file.close(); }
-}
-function assertSamples(directory: string, benchmark: SuiteBenchmark, provider: string) {
-  const read = (file: string) => syncFs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line));
-  if (benchmark === 'proxy-get') {
-    const rows = read(path.join(directory, 'results.jsonl'));
-    for (const country of PROXY_COUNTRIES) {
-      const supported = resolveProvider(provider).proxyCountries?.includes(country);
-      const records = rows.filter(r => r.country === country);
-      if (records.length !== (supported ? 50 : 1) || (!supported && records[0].status !== 'unsupported'))
-        throw new Error(`${provider}/${country} 的代理样本不完整`);
-    }
-    if (rows.some(r => r.cleanup_error)) throw new Error(`${provider} 的代理会话尚未释放`);
-  } else for (const level of benchmark === 'hello-browser' ? [1, 10] : [1]) {
-    const rows = read(path.join(directory, `c${level}`, 'results.jsonl')).filter(r => !r.warmup);
-    if (rows.length !== 100) throw new Error(`${benchmark}/${provider}/c${level} 未完成 100 次测量`);
-    if (rows.some(r => r.error_stage === 'session_release' || r.session_release_ms === null && r.id))
-      throw new Error(`${benchmark}/${provider} 的会话清理未完成`);
-  }
 }
 async function addSupplemental(release: Release) {
   const existing = await fs.readdir(path.join(results, 'captcha'));
@@ -158,7 +139,7 @@ try {
       sessionsStarted = true;
       await command(args, `${benchmark}-${provider}`);
     }
-    assertSamples(directory, benchmark, provider);
+    validateRun(directory, benchmark);
     await waitForOwnedCleanup(directory, benchmark);
     if (!release.sources.some(source => source.origin === 'measured' && source.benchmark === benchmark && source.provider === provider))
       addRun(release, prepared, directory, benchmark, provider, date, 'measured');

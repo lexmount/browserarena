@@ -16,9 +16,11 @@ function scenario(mode: string) {
     excludeTypes: [], started_at: new Date().toISOString(), status: 'running' };
   fs.mkdirSync(path.join(root, 'jobs'), { recursive: true }); fs.mkdirSync(path.join(root, 'active'));
   fs.writeFileSync(path.join(root, 'active/job'), id); fs.writeFileSync(path.join(root, 'jobs', `${id}.json`), JSON.stringify(job));
-  for (const benchmark of SUITE_BENCHMARKS) {
-    const dir = path.join(repo, 'results', benchmark, 'competitor', '2030-02-01', benchmark === 'proxy-get' ? '' : 'c1');
-    fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'results.jsonl'), '{"created_at":"2030-02-01T00:00:00Z"}\n');
+  for (const benchmark of SUITE_BENCHMARKS) for (const level of benchmark === 'hello-browser' ? ['c1', 'c10'] : benchmark === 'proxy-get' ? [''] : ['c1']) {
+    const dir = path.join(repo, 'results', benchmark, 'competitor', '2030-02-01', level);
+    fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'results.jsonl'), benchmark === 'proxy-get'
+      ? ['US', 'FR', 'BR', 'IN', 'JP'].map(country => JSON.stringify({ country, status: 'unsupported' })).join('\n') + '\n'
+      : (JSON.stringify({ created_at: '2030-02-01T00:00:00Z' }) + '\n').repeat(100));
   }
   const original = JSON.parse(fs.readFileSync(path.join(repository, 'results/captcha/2026-11-12-west-v5.json'), 'utf8'));
   fs.mkdirSync(path.join(repo, 'results/captcha')); fs.writeFileSync(path.join(repo, 'results/captcha', original.id + '.json'), JSON.stringify(original));

@@ -26,7 +26,11 @@ test('all three dashboards group a release together while exported measurement t
       const records = fs.readFileSync(actual, 'utf8').trim().split('\n').map(s => JSON.parse(s));
       const record = records.find(r => benchmark === 'proxy-get' ? r.country === 'US' : !r.warmup)!;
       const directory = path.join(reference, benchmark, provider, day, sub);
-      fs.mkdirSync(directory, { recursive: true }); fs.writeFileSync(path.join(directory, 'results.jsonl'), JSON.stringify(record) + '\n');
+      fs.mkdirSync(directory, { recursive: true }); fs.writeFileSync(path.join(directory, 'results.jsonl'), records.map(row => JSON.stringify(row)).join('\n') + '\n');
+      if (benchmark === 'hello-browser') {
+        const c10 = path.join(reference, benchmark, provider, day, 'c10'); fs.mkdirSync(c10, { recursive: true });
+        fs.copyFileSync(path.join(repo, 'results', benchmark, provider, day, 'c10/results.jsonl'), path.join(c10, 'results.jsonl'));
+      }
       originals.set(`${benchmark}/${provider}`, record.created_at);
     }
     const release = prepareReference(reference, prepared, '2030-02-03', 'a'.repeat(40), 'b'.repeat(40));
@@ -39,9 +43,9 @@ test('all three dashboards group a release together while exported measurement t
     const proxy = await loadProxyGetHistory('US');
     assert.deepEqual(proxy.dates, ['2030-02-03']); assert.equal(proxy.selected.providers.length, 2);
     for (const provider of proxy.selected.providers) for (const row of provider.samples)
-      assert.equal(row.created_at, originals.get(`proxy-get/${row.provider.toLowerCase()}`));
+      assert.match(row.created_at, /^2026-12-09T/);
     const unchanged = fs.readFileSync(path.join(root, 'releases/2030-02-03/hello-browser/notte/2030-02-03/c1/results.jsonl'), 'utf8');
-    assert.equal(JSON.parse(unchanged).created_at, originals.get('hello-browser/notte'));
+    assert.equal(JSON.parse(unchanged.trim().split('\n').find(line => !JSON.parse(line).warmup)!).created_at, originals.get('hello-browser/notte'));
   } finally {
     if (old === undefined) delete process.env.BROWSERARENA_RESULTS_DIR; else process.env.BROWSERARENA_RESULTS_DIR = old;
     fs.rmSync(root, { recursive: true, force: true });

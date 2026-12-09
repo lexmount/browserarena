@@ -1,6 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
+import { validateRun, publicationConcurrency } from './sample-integrity.js';
+import { validDate } from './active-release.js';
+export { validDate, activeRelease, activeResultsDir } from './active-release.js';
 
 export const SUITE_BENCHMARKS = ['hello-browser', 'browser-throughput', 'proxy-get'] as const;
 export type SuiteBenchmark = typeof SUITE_BENCHMARKS[number];
@@ -24,21 +27,21 @@ function runnerInfo(): Release['runner'] {
     ...(quota > 0 && period > 0 && { cpu_limit_cores: quota / period }),
     ...(memory > 0 && Number.isFinite(memory) && { memory_limit_bytes: memory }) };
 }
-export function validDate(date: string) {
-  return /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(Date.parse(date))
-    && new Date(date).toISOString().slice(0, 10) === date;
-}
 const directories = (directory: string) => fs.existsSync(directory)
   ? fs.readdirSync(directory, { withFileTypes: true }).filter(e => e.isDirectory()).map(e => e.name) : [];
 export function referenceDates(root: string): Record<SuiteBenchmark, string> {
   return Object.fromEntries(SUITE_BENCHMARKS.map(benchmark => {
-    const providers = directories(path.join(root, benchmark)).map(provider => directories(path.join(root, benchmark, provider))
-      .filter(date => validDate(date) && fs.existsSync(path.join(root, benchmark, provider, date,
-        benchmark === 'proxy-get' ? 'results.jsonl' : 'c1/results.jsonl'))).sort()).filter(dates => dates.length);
-    const dates = [...new Set(providers.flat())].sort();
-    const complete = dates.filter(date => providers.every(ds => ds[0] > date || ds.includes(date)));
-    if (!complete.length) throw new Error(`No complete official reference for ${benchmark}`);
-    return [benchmark, complete.at(-1)!];
+    const providers = directories(path.join(root, benchmark)).map(provider => ({ provider,
+      dates: directories(path.join(root, benchmark, provider)).filter(validDate).sort() })).filter(p => p.dates.length);
+    const dates = [...new Set(providers.flatMap(p => p.dates))].sort();
+    const complete = dates.reverse().find(date => providers.every(({ provider, dates }) => {
+      if (dates[0] > date) return true;
+      if (!dates.includes(date)) return false;
+      try { validateRun(path.join(root, benchmark, provider, date), benchmark, publicationConcurrency(benchmark, provider)); return true; }
+      catch { return false; }
+    }));
+    if (!complete) throw new Error(`No complete official reference for ${benchmark}`);
+    return [benchmark, complete];
   })) as Record<SuiteBenchmark, string>;
 }
 export function copyRun(source: string, destination: string, relative: string): ReleaseSource['files'] {
@@ -57,6 +60,7 @@ export function copyRun(source: string, destination: string, relative: string): 
 }
 export function addRun(release: Release, root: string, source: string, benchmark: SuiteBenchmark,
   provider: string, sourceDate: string, origin: ReleaseSource['origin']) {
+  validateRun(source, benchmark, publicationConcurrency(benchmark, provider));
   const relative = `${benchmark}/${provider}/${release.date}`;
   const files = copyRun(source, path.join(root, relative), relative);
   if (!files.some(file => file.path.endsWith('/results.jsonl'))) throw new Error(`Missing samples for ${benchmark}/${provider}`);
@@ -86,6 +90,10 @@ export function activateRelease(base: string, prepared: string, release: Release
     const hash = createHash('sha256').update(fs.readFileSync(path.join(prepared, file.path))).digest('hex');
     if (hash !== file.sha256) throw new Error(`Release artifact changed: ${file.path}`);
   }
+  for (const source of release.sources) if (SUITE_BENCHMARKS.includes(source.benchmark as SuiteBenchmark)) {
+    const benchmark = source.benchmark as SuiteBenchmark;
+    validateRun(path.join(prepared, benchmark, source.provider, release.date), benchmark, publicationConcurrency(benchmark, source.provider));
+  }
   const destination = path.join(base, 'releases', release.date);
   fs.mkdirSync(path.dirname(destination), { recursive: true });
   if (fs.existsSync(destination)) throw new Error('This comparison release already exists');
@@ -94,18 +102,4 @@ export function activateRelease(base: string, prepared: string, release: Release
   const pointer = path.join(base, `.active-release-${randomUUID()}.tmp`);
   fs.writeFileSync(pointer, JSON.stringify({ date: release.date }));
   fs.renameSync(pointer, path.join(base, '.active-release.json'));
-}
-export function activeRelease(base: string): Release | null {
-  const pointer = path.join(base, '.active-release.json');
-  if (!fs.existsSync(pointer)) return null;
-  const { date } = JSON.parse(fs.readFileSync(pointer, 'utf8'));
-  if (typeof date !== 'string' || !validDate(date)) throw new Error('Invalid comparison release pointer');
-  const release: Release = JSON.parse(fs.readFileSync(path.join(base, 'releases', date, 'release.json'), 'utf8'));
-  if (release.schema_version !== 1 || release.date !== date || release.complete !== true)
-    throw new Error('The active comparison release is incomplete');
-  return release;
-}
-export function activeResultsDir(base: string): string {
-  const release = activeRelease(base);
-  return release ? path.join(base, 'releases', release.date) : base;
 }

@@ -3,16 +3,20 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { createHash } from 'node:crypto';
 import { activeResultsDir, activateRelease, prepareReference, referenceDates, SUITE_BENCHMARKS } from './releases.js';
 
 function fixture() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'arena-release-'));
   const reference = path.join(root, 'reference'), prepared = path.join(root, 'prepared');
-  const raw = '{"created_at":"2030-02-01T12:00:00Z","success":true}\n';
+  const raw = (JSON.stringify({ created_at: '2030-02-01T12:00:00Z', success: true }) + '\n').repeat(100);
   for (const benchmark of SUITE_BENCHMARKS) for (const provider of ['alpha', 'beta']) {
-    const directory = path.join(reference, benchmark, provider, '2030-02-01', benchmark === 'proxy-get' ? '' : 'c1');
-    fs.mkdirSync(directory, { recursive: true }); fs.writeFileSync(path.join(directory, 'results.jsonl'), raw);
-    fs.writeFileSync(path.join(directory, 'results.log'), 'private evidence');
+    for (const level of benchmark === 'hello-browser' ? ['c1', 'c10'] : benchmark === 'proxy-get' ? [''] : ['c1']) {
+      const directory = path.join(reference, benchmark, provider, '2030-02-01', level);
+      fs.mkdirSync(directory, { recursive: true }); fs.writeFileSync(path.join(directory, 'results.jsonl'), benchmark === 'proxy-get'
+        ? ['US', 'FR', 'BR', 'IN', 'JP'].flatMap(country => Array.from({ length: country === 'US' ? 50 : 1 }, () => JSON.stringify({ country, status: country === 'US' ? 'success' : 'unsupported' }))).join('\n') + '\n' : raw);
+      fs.writeFileSync(path.join(directory, 'results.log'), 'private evidence');
+    }
   }
   return { root, reference, prepared, raw };
 }
@@ -43,5 +47,34 @@ test('changed artifacts and invalid release pointers fail instead of silently fa
     assert.throws(() => activateRelease(f.root, f.prepared, release), /changed/);
     fs.writeFileSync(path.join(f.root, '.active-release.json'), '{"date":"../../other"}');
     assert.throws(() => activeResultsDir(f.root), /pointer/);
+  } finally { fs.rmSync(f.root, { recursive: true }); }
+});
+
+const corruptions = [
+  { name: 'lifecycle missing c10', benchmark: 'hello-browser', file: 'c10/results.jsonl', change: null },
+  { name: 'lifecycle 99 measured samples', benchmark: 'hello-browser', file: 'c1/results.jsonl', change: (rows: string[]) => rows.slice(1) },
+  { name: 'throughput 99 measured samples', benchmark: 'browser-throughput', file: 'c1/results.jsonl', change: (rows: string[]) => rows.slice(1) },
+  { name: 'proxy missing country', benchmark: 'proxy-get', file: 'results.jsonl', change: (rows: string[]) => rows.filter(row => JSON.parse(row).country !== 'JP') },
+  { name: 'proxy 49 measured samples', benchmark: 'proxy-get', file: 'results.jsonl', change: (rows: string[]) => rows.slice(1) },
+  { name: 'unparseable JSONL', benchmark: 'browser-throughput', file: 'c1/results.jsonl', change: (rows: string[]) => [...rows.slice(1), '{'] },
+];
+function corrupt(file: string, change: (typeof corruptions)[number]['change']) {
+  if (!change) fs.rmSync(file);
+  else fs.writeFileSync(file, change(fs.readFileSync(file, 'utf8').trim().split('\n')).join('\n') + '\n');
+}
+for (const item of corruptions) test(`official ${item.name} cannot be selected or activated even with matching artifact hashes`, () => {
+  const f = fixture(); try {
+    const relative = `${item.benchmark}/alpha/2030-02-03/${item.file}`;
+    const release = prepareReference(f.reference, f.prepared, '2030-02-03', 'a'.repeat(40), 'b'.repeat(40));
+    corrupt(path.join(f.reference, item.benchmark, 'alpha/2030-02-01', item.file), item.change);
+    assert.throws(() => referenceDates(f.reference), /complete official reference/);
+    corrupt(path.join(f.prepared, relative), item.change);
+    for (const source of release.sources) {
+      source.files = source.files.filter(file => fs.existsSync(path.join(f.prepared, file.path)));
+      for (const file of source.files) file.sha256 = createHash('sha256').update(fs.readFileSync(path.join(f.prepared, file.path))).digest('hex');
+    }
+    release.complete = true;
+    assert.throws(() => activateRelease(f.root, f.prepared, release));
+    assert.equal(activeResultsDir(f.root), f.root);
   } finally { fs.rmSync(f.root, { recursive: true }); }
 });

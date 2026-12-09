@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { activeRelease, activeResultsDir } from '../../src/control/releases';
+import { activeRelease, activeResultsDir } from '../../src/control/active-release';
 export function baseResultsDir() {
   return process.env.BROWSERARENA_RESULTS_DIR || process.env.RESULTS_DIR || path.join(process.cwd(), '..', 'results');
 }
