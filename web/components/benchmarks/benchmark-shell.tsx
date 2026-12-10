@@ -10,7 +10,7 @@ import { FooterWordmark } from "@/components/footer-wordmark";
 import { BenchmarkSidebar } from "./sidebar";
 import { BENCHMARK_TITLES } from "./benchmark-title";
 import styles from "./benchmark.module.css";
-import { comparisonRelease } from '@/lib/comparison-release';
+import { comparisonRelease, releaseCoverageDescription } from '@/lib/comparison-release';
 
 const pageStripe = { backgroundImage: "repeating-linear-gradient(45deg, transparent, transparent 9px, var(--border) 9px, var(--border) 10px)" };
 
@@ -101,7 +101,7 @@ export function BenchmarkShell({ children, benchmark, country = "US", date, conc
     <main className={mainClassName}>
       {release && <aside className="mb-5 rounded-md border border-border bg-background px-4 py-3 text-sm text-muted-foreground" aria-label="Comparison release">
         <strong className="text-foreground">Comparison release · {release.date}</strong>
-        {' · '}Fresh Lexmount measurements and official published baselines. Original measurement times and runner locations are retained.
+        {' · '}{releaseCoverageDescription(release, benchmark)} Original measurement times and runner locations are retained.
         {' '}<Link href="/release" className="underline">Sources and test conditions</Link>
       </aside>}
       <BenchmarkNavigationProvider className={styles.dashboard}>

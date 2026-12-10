@@ -1,3 +1,4 @@
+import { proxyPlannedAttempts } from "./proxy-daily-progress";
 import { loadProxyGetEntries, loadProxyRunMeta, proxyGetWorkloadKey, proxyResultDate, summarizeProxyGet, type ProxyGetRecord, type ProxyGetStats } from "./proxy-get";
 
 export type ProxyHistoryProvider = Pick<ProxyGetStats,
@@ -96,8 +97,13 @@ export function compactWorkloadKeys(days: ProxyHistoryDay[]): ProxyHistoryDay[] 
 
 export async function loadProxyGetHistory(country = "US", date?: string) {
   const history = summarizeProxyGetHistory(await loadProxyGetEntries(true), country, date);
-  await Promise.all(history.overview.providers.map(async (provider) => {
-    provider.vmMeta = await loadProxyRunMeta(provider.provider, provider.runDate);
+  const metadata = new Map<string, ReturnType<typeof loadProxyRunMeta>>();
+  await Promise.all([...history.overview.providers, ...history.selected.providers].map(async (provider) => {
+    const key = JSON.stringify([provider.provider, provider.runDate]);
+    if (!metadata.has(key)) metadata.set(key, loadProxyRunMeta(provider.provider, provider.runDate));
+    provider.vmMeta = await metadata.get(key);
+    const planned = proxyPlannedAttempts(provider, provider.vmMeta);
+    if (planned !== undefined) provider.plannedAttempts = planned;
   }));
   return history;
 }

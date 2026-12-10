@@ -66,3 +66,21 @@ test('reused CAPTCHA results compare only common types, keep equal denominators,
   assert.equal(JSON.stringify([original, own]), before);
   assert.throws(() => compareCaptchaCampaigns([original, { ...own, protocol_version: 7 }], [original.id, own.id]), /different CAPTCHA protocols/);
 });
+
+import { releaseCoverageDescription } from './comparison-release';
+import type { Release } from '../../src/control/releases';
+
+test('each benchmark describes its own new, reused, official-only or missing measurements', () => {
+  const release = { sources: [
+    { benchmark: 'hello-browser', origin: 'measured' },
+    { benchmark: 'hello-browser', origin: 'official' },
+    { benchmark: 'captcha', origin: 'reused' },
+    { benchmark: 'captcha', origin: 'official' },
+    { benchmark: 'stealth', origin: 'official' },
+  ] } as Release;
+  assert.match(releaseCoverageDescription(release, 'hello-browser'), /^New measurements/);
+  assert.match(releaseCoverageDescription(release, 'captcha'), /^Reused measurements.*No new sessions/);
+  assert.match(releaseCoverageDescription(release, 'stealth'), /^Official published baselines only.*No new measurements/);
+  assert.match(releaseCoverageDescription(release, 'proxy-get'), /^No measurements are included/);
+  assert.match(releaseCoverageDescription(release, 'all'), /^New measurements/);
+});

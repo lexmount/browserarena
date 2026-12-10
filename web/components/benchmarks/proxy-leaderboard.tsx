@@ -24,7 +24,7 @@ const cost = (value: number | null) => value === null ? "Unknown" : `$${value.to
 const HEADERS = [
   { label: "#" },
   { label: "Provider" },
-  { label: "Runs", description: "Published attempts, including failures. Daily runs show progress toward 50 attempts per provider/country, published in cumulative batches of 10, 20, 30, 40, and 50." },
+  { label: "Runs", description: "Recorded attempts, including failures. When the run plan is known, shown as recorded/planned attempts per provider and country. Scheduled daily runs target 50 attempts." },
   { label: "Reliability (%)", description: "Percentage of attempts that passed country verification and completed a valid GET." },
   { label: "Latency (ms)", description: "Median complete GET time for successful attempts. Creation, connection, country verification, and release are excluded." },
   { label: "First byte (ms)", detail: true, description: "Median time to the first response byte for successful GETs." },
