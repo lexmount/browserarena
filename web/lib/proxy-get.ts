@@ -25,6 +25,8 @@ export interface ProxyGetStats {
   browserRegion: string;
   status: "measured" | "unsupported";
   attempts: number;
+  /** Cumulative target from metadata matching this exact suite, when available. */
+  plannedAttempts?: number;
   successes: number;
   medianGetMs: number | null;
   medianFirstByteMs: number | null;
