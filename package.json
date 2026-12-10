@@ -24,7 +24,9 @@
     "test": "tsx --test src/providers/*.test.ts src/benchmarks/*/*.test.ts src/benchmarks/captcha/*.test.mjs src/control/*.test.ts",
     "test:tinyfish": "tsx --test src/integration/tinyfish.test.ts",
     "check-regressions": "npm --prefix web run check-regressions --",
-    "captcha:export": "tsx src/benchmarks/captcha/export.ts"
+    "captcha:export": "tsx src/benchmarks/captcha/export.ts",
+    "build:service": "sh scripts/build-service.sh",
+    "start": "NODE_ENV=production BROWSERARENA_SERVICE=web sh scripts/start-service.sh"
   },
   "author": "junhsss <junhsssr@gmail.com>",
   "devDependencies": {

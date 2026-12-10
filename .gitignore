@@ -50,3 +50,6 @@ coverage/
 
 # Local Rainbond bindings and secrets
 .rainbond/
+
+# Generated website seed for source builds
+/seed-results/
