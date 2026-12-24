@@ -42,6 +42,10 @@ const PRICING: Record<string, { unit: UnitPricing }> = {
     unit: { ratePerHour: 0.03, billing: "per_minute", minimumSeconds: 60, perSessionCreationFee: 0 },
   },
   // Builder plan: $19/month for 300 hours, metered by the second (lightpanda.io/pricing).
+  // Solari Free, billed by the second (getsolari.com/pricing).
+  SOLARI: {
+    unit: { ratePerHour: 0.15, billing: "per_second", minimumSeconds: 0, perSessionCreationFee: 0 },
+  },
   // Pro, Pro+, and Enterprise include browser hours at $0.12/hour; usage is metered in browser_ms.
   LEXMOUNT_LIGHT: {
     unit: { ratePerHour: 0.12, billing: "per_second", minimumSeconds: 0, perSessionCreationFee: 0 },

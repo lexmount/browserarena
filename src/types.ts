@@ -14,6 +14,7 @@ export type ProviderName =
   | "TINYFISH"
   | "LEXMOUNT_LIGHT"
   | "LEXMOUNT_NORMAL"
+  | "SOLARI"
   | "STRING"
   | "CLOUDFLARE"
   | "AWS_AGENTCORE"

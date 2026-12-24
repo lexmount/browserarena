@@ -130,6 +130,19 @@ export function createProviders(load, env = process.env, request = fetch) {
         configuration: { automatic_recovery: true, residential: true, region: "us" },
         release, ...(rejected && { rejected }) };
     }
+    if (provider === "solari") {
+      const base = "https://api.getsolari.com/sessions";
+      const headers = { Authorization: `Bearer ${env.SOLARI_API_KEY}` };
+      const settings = { stealth: true, captcha: true };
+      const session = await api(base, "POST", headers, settings);
+      if (!session?.sessionId) throw new Error("Missing Solari session id");
+      return { id: randomUUID(), cdpUrl: session.cdpEndpoint, configuration: settings,
+        ...(!/^wss:\/\//.test(session.cdpEndpoint) && { rejected: "Invalid Solari CDP endpoint" }),
+        release: async () => {
+          try { await api(base + "/" + encodeURIComponent(session.sessionId), "DELETE", headers); }
+          catch (error) { if (error.status !== 404) throw error; }
+        } };
+    }
     const lexmountMode = provider === "lexmount-light" ? "light" : provider === "lexmount-normal" ? "normal" : null;
     if (lexmountMode) {
       const base = (env.LEXMOUNT_BASE_URL || "https://api.lexmount.com").replace(/\/+$/, "");
@@ -186,6 +199,7 @@ export function createProviders(load, env = process.env, request = fetch) {
 }
 
 export const REQUIRED_ENV = {
+  solari: ["SOLARI_API_KEY"],
   kernel: ["KERNEL_API_KEY"], browserbase: ["BROWSERBASE_API_KEY", "BROWSERBASE_PROJECT_ID"],
   "browser-use": ["BROWSER_USE_API_KEY"], steel: ["STEEL_API_KEY"], notte: ["NOTTE_API_KEY"],
   hyperbrowser: ["HYPERBROWSER_API_KEY"], anchorbrowser: ["ANCHORBROWSER_API_KEY"],

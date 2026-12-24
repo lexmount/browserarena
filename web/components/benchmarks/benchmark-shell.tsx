@@ -103,6 +103,7 @@ export function BenchmarkShell({ children, benchmark, country = "US", date, conc
         <strong className="text-foreground">Comparison release · {release.date}</strong>
         {' · '}{releaseCoverageDescription(release, benchmark)} Original measurement times and runner locations are retained.
         {' '}<Link href="/release" className="underline">Sources and test conditions</Link>
+        {release.coverage_notes?.[benchmark] && <p className="mt-1">{release.coverage_notes[benchmark]}</p>}
       </aside>}
       <BenchmarkNavigationProvider className={styles.dashboard}>
         {inPage ? <div className={styles.inPageLayout}>

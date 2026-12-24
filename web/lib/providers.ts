@@ -143,6 +143,14 @@ export const PROVIDERS: ProviderInfo[] = [
     marketed: true,
   },
   {
+    id: "SOLARI",
+    displayName: "Solari",
+    url: "https://www.getsolari.com",
+    browserRegion: "us-west",
+    description: "Cloud Chromium sessions accessed over CDP.",
+    marketed: false,
+  },
+  {
     id: "STRING",
     displayName: "String",
     url: "https://usestring.ai",

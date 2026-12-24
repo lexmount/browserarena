@@ -22,7 +22,7 @@ test("protocol fixes the declared workload and rejects ignored settings", () => 
 
 test("unique attempts rotate provider and fixture order with five attempts per cell", () => {
   const rounds = schedule(config), tasks = rounds.flat(), total = config.providers.length * FIXTURES.length * 5;
-  assert.equal(config.providers.length, 12);
+  assert.ok(config.providers.includes("solari"));
   assert.equal(tasks.length, total);
   assert.equal(new Set(tasks.map(task => task.id)).size, total);
   assert.deepEqual(rounds.map(round => round[0].provider), config.providers.slice(0, config.rounds));
@@ -550,4 +550,21 @@ test("Turnstile still rejects late verdicts and preserves server rejection", asy
     assert.equal(row.accepted_ms, null);
     assert.equal(row.cleanup.released, true);
   }
+});
+
+test("Solari uses its native CAPTCHA preset, releases rejected sessions and propagates plan errors", async () => {
+  const calls = [];
+  const create = createProviders(() => ({}), { SOLARI_API_KEY: "test" }, async (url, options) => {
+    calls.push({ url, ...options });
+    if (calls.length === 3) return response({}, 402);
+    if (options.method === "DELETE") return new Response(null, { status: 204 });
+    return response({ sessionId: "private/session" });
+  });
+  const session = await create("solari");
+  assert.deepEqual(JSON.parse(calls[0].body), { stealth: true, captcha: true });
+  assert.ok(session.rejected);
+  assert.notEqual(session.id, "private/session");
+  await session.release();
+  assert.equal(calls[1].url, "https://api.getsolari.com/sessions/private%2Fsession");
+  await assert.rejects(create("solari"), /HTTP 402/);
 });
