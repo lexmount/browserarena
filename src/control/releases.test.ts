@@ -113,3 +113,20 @@ test('providers without a verified proxy publish unsupported markers but cannot 
     assert.throws(() => referenceDates(invalid.reference), /complete official reference/);
   } finally { fs.rmSync(complete.root, { recursive: true }); fs.rmSync(invalid.root, { recursive: true }); }
 });
+
+test('a sequential-only Solari measurement cannot contribute incomplete concurrent results', () => {
+  const f = fixture(['solari'], ['US', 'FR', 'BR', 'IN', 'JP']);
+  try {
+    const directory = path.join(f.reference, 'hello-browser/solari/2030-02-01');
+    fs.rmSync(path.join(directory, 'c10'), { recursive: true });
+    const release = prepareReference(f.reference, f.prepared, '2030-02-03', 'a'.repeat(40), 'b'.repeat(40));
+    const row = release.sources.find(s => s.benchmark === 'hello-browser')!;
+    assert.deepEqual(row.files.map(file => file.path), ['hello-browser/solari/2030-02-03/c1/results.jsonl']);
+    fs.mkdirSync(path.join(directory, 'c10'));
+    fs.writeFileSync(path.join(directory, 'c10/results.jsonl'), '{}\n');
+    assert.throws(() => referenceDates(f.reference), /complete official reference/);
+    release.complete = true;
+    activateRelease(f.root, f.prepared, release);
+    assert.equal(activeResultsDir(f.root), path.join(f.root, 'releases/2030-02-03'));
+  } finally { fs.rmSync(f.root, { recursive: true }); }
+});

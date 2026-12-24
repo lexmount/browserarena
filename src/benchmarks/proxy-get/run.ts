@@ -28,6 +28,7 @@ const BROWSER_REGIONS: Record<string, string> = {
   HYPERBROWSER: "us-east", ANCHORBROWSER: "provider-default", BROWSER_USE: "provider-default",
   LIGHTPANDA: "us-west", BROWSERLESS: "us-west", CLOUDFLARE: "global", AWS_AGENTCORE: "us-east-1",
   LEXMOUNT_NORMAL: "provider-default", LEXMOUNT_LIGHT: "provider-default",
+  SOLARI: "us-west",
   STRING: "eastus2",
 };
 

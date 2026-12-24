@@ -5,9 +5,9 @@ import { PROXY_COUNTRIES } from '../benchmarks/proxy-get/schema.js';
 import type { SuiteBenchmark } from './releases.js';
 
 export function publicationConcurrency(benchmark: SuiteBenchmark, provider: string): readonly number[] {
-  // Upstream run-and-publish.sh schedules this account at c1 only by default.
+  // TinyFish runs sequentially by default. Solari Free allows three simultaneous sessions.
   // This is a publication plan, not a claim about the provider's product limit.
-  return benchmark === 'hello-browser' && provider !== 'tinyfish' ? [1, 10] : [1];
+  return benchmark === 'hello-browser' && !['tinyfish', 'solari'].includes(provider) ? [1, 10] : [1];
 }
 export function validateRun(directory: string, benchmark: SuiteBenchmark, provider: string, levels: readonly number[] = publicationConcurrency(benchmark, provider)) {
   const read = (file: string): Record<string, unknown>[] => {
@@ -32,7 +32,9 @@ export function validateRun(directory: string, benchmark: SuiteBenchmark, provid
     }
     if (rows.some(row => row.cleanup_error)) throw new Error(`${directory} has unreleased proxy sessions`);
   } else {
-    for (const level of levels) {
+    // Optional levels still need a full sample when included in the publication.
+    const present = fs.readdirSync(directory).filter(name => /^c[1-9]\d*$/.test(name)).map(name => Number(name.slice(1)));
+    for (const level of new Set([...levels, ...present])) {
       const rows = read(`c${level}/results.jsonl`).filter(row => !row.warmup);
       if (rows.length !== 100) throw new Error(`${directory}/c${level} requires 100 measured samples`);
       if (rows.some(row => row.error_stage === 'session_release' || row.session_release_ms === null && row.id))

@@ -17,6 +17,7 @@ export type Release = {
   workloads: Record<SuiteBenchmark, string>; sources: ReleaseSource[];
   captcha_campaigns?: string[];
   controller_revision?: string;
+  coverage_notes?: Record<string, string>;
   runner?: { label: string; node_version: string; cpu_limit_cores?: number; memory_limit_bytes?: number };
 };
 function runnerInfo(): Release['runner'] {

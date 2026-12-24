@@ -1,3 +1,4 @@
+import { SolariProvider } from "./solari.js";
 import type { ProviderClient } from "../types.js";
 import { BrowserbaseProvider } from "./browserbase.js";
 import { SteelProvider } from "./steel.js";
@@ -37,6 +38,7 @@ export function getRequiredEnvVarsForProvider(name: string): string[] {
   if (key === "browserless") return ["BROWSERLESS_API_KEY"];
   if (key === "tinyfish") return ["TINYFISH_API_KEY"];
   if (key === "lexmount-light" || key === "lexmount-normal") return ["LEXMOUNT_API_KEY", "LEXMOUNT_PROJECT_ID"];
+  if (key === "solari") return ["SOLARI_API_KEY"];
   if (key === "string") return ["STRING_API_KEY"];
   if (key === "cloudflare" || key === "cf")
     return ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN"];
@@ -72,6 +74,7 @@ export function resolveProvider(name: string): ProviderClient {
   if (key === "tinyfish") return new TinyFishProvider();
   if (key === "lexmount-light") return new LexmountLightProvider();
   if (key === "lexmount-normal") return new LexmountNormalProvider();
+  if (key === "solari") return new SolariProvider();
   if (key === "string") return new StringProvider();
   if (key === "cloudflare" || key === "cf") return new CloudflareProvider();
   if (key === "aws-agentcore" || key === "agentcore")
